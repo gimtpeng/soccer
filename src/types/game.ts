@@ -55,6 +55,12 @@ export type TraitId =
   | 'long-throw'         // 롱 스로인
   | 'sweeper-keeper'     // 스위퍼 키퍼
   | 'gk-far-reach'       // 슈퍼 다이빙
+  | 'gk-footwork'        // 발 선방 장인
+  | 'gk-1v1-wall'        // 1대1 철벽
+  | 'gk-cross-claimer'   // 공중볼 지배자
+  | 'gk-reflex-cat'      // 고양이 반사신경
+  | 'gk-deflector'       // 세이프 패링
+  | 'gk-penalty-stopper' // PK 수호신
   | 'big-game-hunter'    // 빅게임 헌터 (더비·결승·후반 막판 초각성!)
   | 'injury-prone';      // 유리몸 (고강도 플레이 시 부상 위험)
 

@@ -206,7 +206,7 @@ export function patchGlbHairShader(
         float swayA = sin(uTime * (4.4 + hSpd * 7.8 + windAmt * 3.5) + aPhase * 6.2831);
         float swayB = cos(uTime * (5.8 + hSpd * 6.8 + windAmt * 2.8) + aPhase * 4.7 + position.y * 18.0);
         float flutter = sin(uTime * 15.0 + aPhase * 19.0) * (0.0022 * hSpd + 0.0018 * windAmt);
-        transformed += objectNormal * (0.0035 + f2 * 0.0065 * wetDamp);
+        transformed += objectNormal * (f2 * 0.004 * wetDamp);
         transformed.z -= (0.003 + hSpd * 0.046 + windAmt * 0.014) * f2 * (0.65 + 0.35 * swayA) * wetDamp;
         transformed.x += (swayA * (0.0045 + hSpd * 0.021 + windAmt * 0.011) + uTurnInertia * 0.036 + flutter) * f2 * wetDamp;
         transformed.y += (swayB * (0.0025 + hSpd * 0.013) + uBounce * 0.026 + hSpd * 0.012) * f2 * wetDamp;`
@@ -265,10 +265,26 @@ export function getBakedHeadLocalHairEntries(
 
   playerBindScene.updateMatrixWorld(true);
   const headBone = playerBindScene.getObjectByName('head');
-  const invHeadMat = new THREE.Matrix4();
-  if (headBone) {
-    invHeadMat.copy(headBone.matrixWorld).invert();
+
+  // CRITICAL: Compute the EXACT skinning transform `toHeadLocal = ibm_head * body.bindMatrix`
+  // so every hair vertex sits in the EXACT same head-bone local space as `player-01-body`'s skull!
+  // (Using `headBone.matrixWorld.invert()` alone introduces a ~3.4cm Z + 18° pitch offset!)
+  const toHeadLocal = new THREE.Matrix4();
+  let foundExactIbm = false;
+  playerBindScene.traverse((o) => {
+    if (foundExactIbm) return;
+    if (o instanceof THREE.SkinnedMesh && o.name === 'player-01-body' && o.skeleton) {
+      const hIdx = o.skeleton.bones.findIndex((b) => b.name === 'head');
+      if (hIdx >= 0 && o.skeleton.boneInverses[hIdx]) {
+        toHeadLocal.copy(o.skeleton.boneInverses[hIdx]).multiply(o.bindMatrix);
+        foundExactIbm = true;
+      }
+    }
+  });
+  if (!foundExactIbm && headBone) {
+    toHeadLocal.copy(headBone.matrixWorld).invert();
   }
+  const fromHeadLocal = toHeadLocal.clone().invert();
 
   const map = new Map<string, BakedHairEntry>();
   const targetNames = ['Hair_SimpleParted', 'Hair_Long', 'Hair_Buzzed', 'Hair_Buns', 'Hair_Beard'];
@@ -287,67 +303,66 @@ export function getBakedHeadLocalHairEntries(
     const flexes = new Float32Array(pos.count);
     const phases = new Float32Array(pos.count);
 
-    // Align clutch_hair bind skull snugly onto wbfg_player_hi's 1.072x-scaled skull
-    // (bind world skull: Y=1.720..1.932, Z=-0.053..+0.165 at forehead, X=±0.079 at temples).
-    // Every style's inner scalp sits flush on Y=1.932 (zero floating gap & zero skull poke-through!).
+    // Individual precision fit for EACH hair mesh directly in `player-01-body` mesh space!
+    // Skull in `player-01-body` mesh space: crown top Y=1.802, back Z=-0.050, forehead Z=+0.163, temples X=±0.077
     const isBeard = obj.name === 'Hair_Beard';
     const isLong = obj.name === 'Hair_Long';
     const isBuns = obj.name === 'Hair_Buns';
     const isBuzzed = obj.name === 'Hair_Buzzed';
+
     const alignOffset = isBeard
-      ? new THREE.Vector3(0, 0.112, 0.078)
+      ? new THREE.Vector3(0, -0.004, 0.074)
       : isLong
-      ? new THREE.Vector3(0, 0.165, 0.074)
+      ? new THREE.Vector3(0, 0.042, 0.072)
       : isBuns
-      ? new THREE.Vector3(0, 0.162, 0.074)
+      ? new THREE.Vector3(0, 0.038, 0.068)
       : isBuzzed
-      ? new THREE.Vector3(0, 0.122, 0.072)
-      : new THREE.Vector3(0, 0.105, 0.074);
+      ? new THREE.Vector3(0, 0.002, 0.066)
+      : new THREE.Vector3(0, -0.008, 0.068); // Hair_SimpleParted
 
     const scaleVec = isBeard
-      ? new THREE.Vector3(1.08, 1.07, 1.12)
+      ? new THREE.Vector3(1.02, 1.01, 1.06)
       : isLong
-      ? new THREE.Vector3(1.06, 1.08, 1.1)
+      ? new THREE.Vector3(1.02, 1.02, 1.06)
       : isBuns
-      ? new THREE.Vector3(1.06, 1.07, 1.1)
+      ? new THREE.Vector3(1.02, 1.01, 1.06)
       : isBuzzed
-      ? new THREE.Vector3(1.14, 1.09, 1.18)
-      : new THREE.Vector3(1.08, 1.07, 1.15);
+      ? new THREE.Vector3(1.08, 1.02, 1.14)
+      : new THREE.Vector3(1.02, 1.0, 1.12); // Hair_SimpleParted
 
     const pivot = isLong
-      ? new THREE.Vector3(0, 1.72, -0.02)
+      ? new THREE.Vector3(0, 1.72, -0.026)
       : isBuzzed
-      ? new THREE.Vector3(0, 1.72, -0.012)
-      : new THREE.Vector3(0, 1.72, -0.014);
+      ? new THREE.Vector3(0, 1.72, -0.013)
+      : new THREE.Vector3(0, 1.72, -0.015);
+
     const v = new THREE.Vector3();
     for (let i = 0; i < pos.count; i++) {
       v.fromBufferAttribute(pos, i);
       // Compute organic root-to-tip hair sway weight BEFORE transforming into head-bone local coordinates!
       if (isBeard) {
-        flexes[i] = 0.03; // beard stays cleanly anchored to jaw
+        flexes[i] = 0.0; // beard stays 100% locked to jaw
       } else if (isLong) {
-        // Long hair: crown (Y>1.74) anchored, lower flowing locks (Y 1.50..1.72) sway vividly!
-        const dropFlex = THREE.MathUtils.smoothstep(1.75 - v.y, 0.0, 0.22);
-        const outerFlex = THREE.MathUtils.smoothstep(Math.hypot(v.x, v.z), 0.075, 0.135);
-        flexes[i] = Math.min(1.0, dropFlex * 0.85 + outerFlex * 0.45);
+        const dropFlex = THREE.MathUtils.smoothstep(1.74 - v.y, 0.0, 0.22);
+        const outerFlex = THREE.MathUtils.smoothstep(Math.hypot(v.x, v.z), 0.08, 0.14);
+        flexes[i] = Math.min(0.9, dropFlex * 0.8 + outerFlex * 0.35);
       } else if (isBuns) {
-        const outerFlex = THREE.MathUtils.smoothstep(Math.hypot(v.x, v.z), 0.08, 0.15);
-        flexes[i] = outerFlex * 0.65;
+        const outerFlex = THREE.MathUtils.smoothstep(Math.hypot(v.x, v.z), 0.085, 0.15);
+        flexes[i] = outerFlex * 0.55;
       } else {
-        // Parted / Buzzed: top fringe & upper hair tips bounce & flutter naturally!
-        const topFlex = THREE.MathUtils.smoothstep(v.y, 1.72, 1.83);
-        const frontFlex = THREE.MathUtils.smoothstep(v.z, 0.02, 0.085);
-        flexes[i] = Math.min(0.85, topFlex * 0.55 + frontFlex * 0.45);
+        // Scalp base stays 0.0 (glued to skull); only upper tips/fringe gently flutter!
+        const topFlex = THREE.MathUtils.smoothstep(v.y, 1.75, 1.84);
+        const frontFlex = THREE.MathUtils.smoothstep(v.z, 0.03, 0.085);
+        flexes[i] = Math.min(0.65, topFlex * 0.45 + frontFlex * 0.3);
       }
       phases[i] = (Math.atan2(v.x, v.z) + Math.PI) / (Math.PI * 2);
 
-      // Scale & align cleanly onto the 1.072x-scaled skull in world space (zero scalp poke-through!)
+      // Fit cleanly onto `player-01-body` skull in bind mesh space, then bake via exact `ibm_head * bindMatrix`!
       v.sub(pivot);
       v.multiply(scaleVec);
       v.add(pivot);
       v.add(alignOffset);
-      // Bake directly into headBone local space!
-      v.applyMatrix4(invHeadMat);
+      v.applyMatrix4(toHeadLocal);
       pos.setXYZ(i, v.x, v.y, v.z);
     }
 
@@ -364,22 +379,21 @@ export function getBakedHeadLocalHairEntries(
     map.set(obj.name, { name: obj.name, geometry: geo, normalMap });
   });
 
-  // Synthesize modern pro footballer hairstyles anchored flush on the skull (outer crown Y ~ 1.945..1.968)!
+  // Synthesize modern pro footballer hairstyles individually in exact `player-01-body` mesh space (skull top Y=1.802)!
   const parted = map.get('Hair_SimpleParted');
-  if (parted && headBone) {
-    const headMat = headBone.matrixWorld.clone();
+  if (parted) {
     const wv = new THREE.Vector3();
 
-    // 1) Hair_HighFade: modern cropped high-volume top fade (tight temples + crisp modest crown lift)
+    // 1) Hair_HighFade: tight faded temples + crisp modest crown lift
     const hfGeo = parted.geometry.clone();
     const hfPos = hfGeo.attributes.position as THREE.BufferAttribute;
     const hfFlex = hfGeo.attributes.aFlex as THREE.BufferAttribute;
     for (let i = 0; i < hfPos.count; i++) {
-      wv.fromBufferAttribute(hfPos, i).applyMatrix4(headMat);
-      const highCrown = THREE.MathUtils.smoothstep(wv.y, 1.88, 1.955);
-      wv.x *= THREE.MathUtils.lerp(0.96, 1.01, highCrown);
-      wv.y += highCrown * 0.011;
-      wv.applyMatrix4(invHeadMat);
+      wv.fromBufferAttribute(hfPos, i).applyMatrix4(fromHeadLocal);
+      const highCrown = THREE.MathUtils.smoothstep(wv.y, 1.755, 1.83);
+      wv.x *= THREE.MathUtils.lerp(0.95, 1.01, highCrown);
+      wv.y += highCrown * 0.009;
+      wv.applyMatrix4(toHeadLocal);
       hfPos.setXYZ(i, wv.x, wv.y, wv.z);
       hfFlex.setX(i, Math.min(1, hfFlex.getX(i) * 0.72));
     }
@@ -393,33 +407,33 @@ export function getBakedHeadLocalHairEntries(
     const sbPos = sbGeo.attributes.position as THREE.BufferAttribute;
     const sbFlex = sbGeo.attributes.aFlex as THREE.BufferAttribute;
     for (let i = 0; i < sbPos.count; i++) {
-      wv.fromBufferAttribute(sbPos, i).applyMatrix4(headMat);
-      const topMask = THREE.MathUtils.smoothstep(wv.y, 1.87, 1.955);
-      wv.z -= topMask * 0.012;
-      wv.y += topMask * 0.007;
-      wv.applyMatrix4(invHeadMat);
+      wv.fromBufferAttribute(sbPos, i).applyMatrix4(fromHeadLocal);
+      const topMask = THREE.MathUtils.smoothstep(wv.y, 1.745, 1.83);
+      wv.z -= topMask * 0.01;
+      wv.y += topMask * 0.006;
+      wv.applyMatrix4(toHeadLocal);
       sbPos.setXYZ(i, wv.x, wv.y, wv.z);
-      sbFlex.setX(i, Math.min(1, sbFlex.getX(i) * 1.2));
+      sbFlex.setX(i, Math.min(1, sbFlex.getX(i) * 1.15));
     }
     sbPos.needsUpdate = true;
     sbFlex.needsUpdate = true;
     sbGeo.computeVertexNormals();
     map.set('Hair_SweptBack', { name: 'Hair_SweptBack', geometry: sbGeo, normalMap: parted.normalMap });
 
-    // 3) Hair_Undercut: modern footballer undercut (tapered sides + subtle front quiff locked to forehead)
+    // 3) Hair_Undercut: tapered sides + subtle front quiff locked to forehead
     const ucGeo = parted.geometry.clone();
     const ucPos = ucGeo.attributes.position as THREE.BufferAttribute;
     const ucFlex = ucGeo.attributes.aFlex as THREE.BufferAttribute;
     for (let i = 0; i < ucPos.count; i++) {
-      wv.fromBufferAttribute(ucPos, i).applyMatrix4(headMat);
-      const topMask = THREE.MathUtils.smoothstep(wv.y, 1.88, 1.955);
-      const frontMask = THREE.MathUtils.smoothstep(wv.z, 0.07, 0.16);
-      wv.x *= THREE.MathUtils.lerp(0.95, 1.02, topMask);
-      wv.y += topMask * 0.008 + topMask * frontMask * 0.009;
-      wv.z += topMask * frontMask * 0.007;
-      wv.applyMatrix4(invHeadMat);
+      wv.fromBufferAttribute(ucPos, i).applyMatrix4(fromHeadLocal);
+      const topMask = THREE.MathUtils.smoothstep(wv.y, 1.755, 1.83);
+      const frontMask = THREE.MathUtils.smoothstep(wv.z, 0.06, 0.15);
+      wv.x *= THREE.MathUtils.lerp(0.94, 1.02, topMask);
+      wv.y += topMask * 0.007 + topMask * frontMask * 0.008;
+      wv.z += topMask * frontMask * 0.006;
+      wv.applyMatrix4(toHeadLocal);
       ucPos.setXYZ(i, wv.x, wv.y, wv.z);
-      ucFlex.setX(i, Math.min(1, ucFlex.getX(i) * 0.92));
+      ucFlex.setX(i, Math.min(1, ucFlex.getX(i) * 0.9));
     }
     ucPos.needsUpdate = true;
     ucFlex.needsUpdate = true;
@@ -431,13 +445,13 @@ export function getBakedHeadLocalHairEntries(
     const ctPos = ctGeo.attributes.position as THREE.BufferAttribute;
     const ctFlex = ctGeo.attributes.aFlex as THREE.BufferAttribute;
     for (let i = 0; i < ctPos.count; i++) {
-      wv.fromBufferAttribute(ctPos, i).applyMatrix4(headMat);
-      const topMask = THREE.MathUtils.smoothstep(wv.y, 1.87, 1.955);
+      wv.fromBufferAttribute(ctPos, i).applyMatrix4(fromHeadLocal);
+      const topMask = THREE.MathUtils.smoothstep(wv.y, 1.745, 1.83);
       const ripple = Math.sin(wv.x * 95 + wv.z * 85) * Math.cos(wv.y * 90);
-      wv.x *= 1.0 + topMask * 0.055;
-      wv.y += topMask * (0.014 + ripple * 0.004);
-      wv.z += topMask * (ripple * 0.004);
-      wv.applyMatrix4(invHeadMat);
+      wv.x *= 1.0 + topMask * 0.05;
+      wv.y += topMask * (0.011 + ripple * 0.0035);
+      wv.z += topMask * (ripple * 0.0035);
+      wv.applyMatrix4(toHeadLocal);
       ctPos.setXYZ(i, wv.x, wv.y, wv.z);
       ctFlex.setX(i, Math.min(1, ctFlex.getX(i) * 0.85));
     }

@@ -531,6 +531,21 @@ export const MatchEngine: React.FC = () => {
 
     for (let idx = 0; idx < playersRef.current.length; idx++) {
       const p = playersRef.current[idx];
+      // Sent-off (red-carded) players MUST remain off the pitch permanently (never return in 2nd half or after goals!)
+      if (p.sentOff) {
+        p.x = 0;
+        p.z = -999;
+        p.vx = 0;
+        p.vz = 0;
+        p.anim = 'idle';
+        const rrOff = renderRefs.current[idx]?.current;
+        if (rrOff) {
+          rrOff.sentOff = true;
+          rrOff.isControlled = false;
+          rrOff.isActiveCarrier = false;
+        }
+        continue;
+      }
       const slot = p.team === 'home' ? hSlots[p.slotIndex] : aSlots[p.slotIndex];
       const dir = p.team === 'home' ? 1 : -1;
       let x = slot.x * dir * 0.85;
@@ -2998,6 +3013,18 @@ export const MatchEngine: React.FC = () => {
           if (refSeq.verdictTimer <= 0) {
             if (refSeq.verdict === 'red' && offenderObj) {
               offenderObj.sentOff = true;
+              offenderObj.x = 0;
+              offenderObj.z = -999;
+              if (offenderIdx >= 0 && renderRefs.current[offenderIdx]?.current) {
+                renderRefs.current[offenderIdx].current.sentOff = true;
+                renderRefs.current[offenderIdx].current.isControlled = false;
+              }
+              if (controlledIdRef.current === offenderObj.id) {
+                const nextTeammate = players.find(
+                  (pl) => pl.team === offenderObj.team && pl.rolePos !== 'GK' && !pl.sentOff
+                );
+                if (nextTeammate) controlledIdRef.current = nextTeammate.id;
+              }
               if (replayBufferRef.current.length > 10) {
                 const sampled = replayBufferRef.current.filter((_, idx) => idx % 2 === 0).slice(-72);
                 store.addMatchHighlight({
@@ -3328,6 +3355,12 @@ export const MatchEngine: React.FC = () => {
       cameraFocusRef.current.ballX = sx;
       cameraFocusRef.current.ballY = BALL_RADIUS;
       cameraFocusRef.current.ballZ = sz;
+      cameraFocusRef.current.matchPhase = 'set-piece';
+      cameraFocusRef.current.setPieceType = spType;
+      cameraFocusRef.current.takerX = taker.x;
+      cameraFocusRef.current.takerZ = taker.z;
+      cameraFocusRef.current.setPieceAimX = adx;
+      cameraFocusRef.current.setPieceAimZ = adz;
 
       // Live Highlight of Kickoff Target Receiver Ring on the pitch so player sees exactly who receives!
       if (isUserSetPiece && spType === 'kickoff') {
@@ -3527,6 +3560,7 @@ export const MatchEngine: React.FC = () => {
     // ACTIVE GAMEPLAY LOOP
     // =========================================================================
     stadiumFx.setPieceArcVisible = false;
+    cameraFocusRef.current.setPieceType = 'none';
     const diffProfile = DIFFICULTY_PROFILES[store.matchConfig.difficulty];
     const isRefereeMode = store.matchConfig.mode === 'referee';
     const isPlayerCareer = store.matchConfig.mode === 'player-career';
@@ -4483,50 +4517,118 @@ export const MatchEngine: React.FC = () => {
 
         if (p.rolePos === 'GK') {
           const ownGoalX = p.team === 'home' ? -HALF_LENGTH : HALF_LENGTH;
-          const gkHomeX = ownGoalX + attackDir * 2.2;
+          const gkHomeX = ownGoalX + attackDir * 1.95;
           const distBallToGoal = Math.hypot(bPos.x - ownGoalX, bPos.z);
+          const ballHeadingToGoal = p.team === 'home' ? bVel.x < -6.5 : bVel.x > 6.5;
 
-          const shouldRush =
-            (p.team === activeUserTeam && gkChargeRef.current) ||
-            (distBallToGoal < 16 && !teamHasBall && carrierIdRef.current !== p.id);
+          const isSpiderGk = hasTrait(p.traits, 'spider-gk');
+          const isFarReach = hasTrait(p.traits, 'gk-far-reach');
+          const isFootwork = hasTrait(p.traits, 'gk-footwork');
+          const is1v1Wall = hasTrait(p.traits, 'gk-1v1-wall');
+          const isCrossClaimer = hasTrait(p.traits, 'gk-cross-claimer');
+          const isReflexCat = hasTrait(p.traits, 'gk-reflex-cat');
+          const isDeflector = hasTrait(p.traits, 'gk-deflector');
+          const isPkStopper = hasTrait(p.traits, 'gk-penalty-stopper');
+          const isSweeper = hasTrait(p.traits, 'sweeper-keeper');
 
-          if (shouldRush && Math.abs(bPos.x - ownGoalX) < 22) {
+          // 1. Pro Goalkeeper Positioning: exact goal-to-ball angle bisector + predictive shot interception!
+          const manualRush = p.team === activeUserTeam && gkChargeRef.current;
+          const looseBallInBox = !carrierIdRef.current && distBallToGoal < (isSweeper ? 14.5 : 10.5) && !ballHeadingToGoal;
+          const closeOneOnOne =
+            !teamHasBall &&
+            Boolean(carrierIdRef.current) &&
+            distBallToGoal < (is1v1Wall ? 11.5 : 9.2) &&
+            Math.abs(bPos.z) < 10;
+
+          if (ballHeadingToGoal && Math.abs(bPos.x - ownGoalX) < 34) {
+            // Predictive Shot Tracking: immediately calculate ball's goal-line arrival Z and sprint to intercept!
+            const timeToLine = Math.max(0.05, Math.min(1.4, Math.abs((ownGoalX + attackDir * 1.5) - bPos.x) / Math.max(4, Math.abs(bVel.x))));
+            const predZ = THREE.MathUtils.clamp(
+              bPos.z + bVel.z * timeToLine,
+              -GOAL_HALF_WIDTH + 0.35,
+              GOAL_HALF_WIDTH - 0.35
+            );
+            targetX = gkHomeX;
+            targetZ = predZ;
+            aiWantSprint = true;
+          } else if (manualRush || looseBallInBox) {
             targetX = bPos.x;
             targetZ = bPos.z;
             aiWantSprint = true;
-          } else if (!teamHasBall && distBallToGoal < 19) {
-            // Pro 1-on-1 Angle-Narrowing: step cleanly along the goal-to-ball bisector!
-            const stepOut = Math.min(4.8, Math.max(1.8, (19 - distBallToGoal) * 0.45));
+          } else if (closeOneOnOne) {
+            // Controlled 1v1 Angle-Narrowing along the exact goal-to-ball bisector (never leaves goal wide open!)
+            const stepOut = Math.min(is1v1Wall ? 4.4 : 3.4, Math.max(1.8, (12 - distBallToGoal) * 0.42));
             targetX = gkHomeX + attackDir * stepOut;
-            targetZ = THREE.MathUtils.clamp(bPos.z * 0.42, -GOAL_HALF_WIDTH + 0.45, GOAL_HALF_WIDTH - 0.45);
+            const bisectorRatio = stepOut / Math.max(4.5, Math.abs(bPos.x - ownGoalX));
+            targetZ = THREE.MathUtils.clamp(bPos.z * Math.min(0.62, bisectorRatio + 0.18), -GOAL_HALF_WIDTH + 0.45, GOAL_HALF_WIDTH - 0.45);
+            aiWantSprint = true;
           } else {
-            targetX = gkHomeX + attackDir * Math.min(3.5, Math.max(0, (distBallToGoal - 18) * 0.08));
-            targetZ = THREE.MathUtils.clamp(bPos.z * 0.28, -GOAL_HALF_WIDTH + 0.4, GOAL_HALF_WIDTH - 0.4);
+            // Optimal Goal-Center Bisector Coverage
+            const depthStep = Math.min(3.2, Math.max(0.4, (distBallToGoal - 16) * 0.06));
+            targetX = gkHomeX + attackDir * depthStep;
+            const angleFactor = THREE.MathUtils.clamp(1.25 / Math.max(3.5, Math.abs(bPos.x - ownGoalX) * 0.12), 0.24, 0.54);
+            targetZ = THREE.MathUtils.clamp(bPos.z * angleFactor, -GOAL_HALF_WIDTH + 0.42, GOAL_HALF_WIDTH - 0.42);
           }
 
-          const ballHeadingToGoal = p.team === 'home' ? bVel.x < -9 : bVel.x > 9;
-          const nearGoalLine = Math.abs(bPos.x - ownGoalX) < 7.5;
+          // Cross Claimer: proactively intercept high crosses inside the 6-yard box!
+          if (
+            isCrossClaimer &&
+            !carrierIdRef.current &&
+            kickLockoutRef.current <= 0 &&
+            bPos.y > 1.25 &&
+            bPos.y < 3.05 &&
+            Math.abs(bPos.x - ownGoalX) < 8.5 &&
+            Math.abs(bPos.z) < 7.5 &&
+            Math.hypot(p.x - bPos.x, p.z - bPos.z) < 3.35
+          ) {
+            carrierIdRef.current = p.id;
+            lastTouchPlayerRef.current = p;
+            lastTouchTeamRef.current = p.team;
+            p.anim = 'gk-roar';
+            p.animTimer = 0.9;
+            footballAudio.playKick('pass');
+            setSkillCallout(`🙌 [공중볼 지배자] ${getPlayerName(p.data, store.useRealNames)} 크로스 완벽 캐치!`);
+          }
+
+          // 2. Elite Goalkeeper Shot-Stopping Reflexes:
+          // Blocks everything cleanly UNLESS open goal or dead extreme corner (top-bins / tight bottom post)!
+          const nearGoalLine = Math.abs(bPos.x - ownGoalX) < 9.5;
           if (ballHeadingToGoal && nearGoalLine && !carrierIdRef.current && kickLockoutRef.current <= 0) {
             const distToBall = Math.hypot(p.x - bPos.x, p.z - bPos.z);
-            const isSpiderGk = hasTrait(p.traits, 'spider-gk');
-            const isFarReach = hasTrait(p.traits, 'gk-far-reach');
-            const saveReach =
-              (1.65 + diffProfile.gkReflex * 1.65) *
-              (isSpiderGk ? 1.22 : 1.0) *
-              (isFarReach ? 1.22 : 1.0);
-            const chipOverHead = bPos.y > 2.05 && Math.abs(p.x - ownGoalX) > 4.2;
-            if (distToBall < saveReach && bPos.y < GOAL_HEIGHT + 0.3 && !chipOverHead) {
-              // Pick directional GLB mocap dive clip based on ball side relative to GK facing!
+            const traitReachMult =
+              (isSpiderGk ? 1.15 : 1.0) *
+              (isFarReach ? 1.18 : 1.0) *
+              (isReflexCat ? 1.12 : 1.0) *
+              (is1v1Wall && distBallToGoal < 12 ? 1.12 : 1.0);
+            const saveReach = Math.min(4.65, (2.65 + diffProfile.gkReflex * 1.15) * traitReachMult);
+            const chipOverHead = bPos.y > 2.15 && Math.abs(p.x - ownGoalX) > 4.8;
+
+            const cornerRatio = Math.abs(bPos.z) / GOAL_HALF_WIDTH;
+            const isDeadCorner = cornerRatio > 0.85 && (bPos.y > 1.72 || bPos.y < 0.38);
+            const isOpenGoal = Math.abs(p.z - bPos.z) > 3.55;
+
+            if (distToBall < saveReach && bPos.y < GOAL_HEIGHT + 0.35 && !chipOverHead && !isOpenGoal) {
               const diveRight = (bPos.z - p.z) * (p.team === 'home' ? 1 : -1) >= 0;
               p.anim = diveRight ? 'dive-right' : 'dive-left';
               p.animTimer = 0.72;
               const ballSpd = Math.hypot(bVel.x, bVel.z);
-              // Ultra Power Shots & Torpedo Rockets (> 68 m/s) blast past keepers cleanly!
-              const speedPenalty =
-                ballSpd > 72 ? 0.12 : ballSpd > 54 ? 0.24 : ballSpd > 38 ? 0.45 : ballSpd > 30 ? 0.68 : 1.0;
-              const gkBonus = (isSpiderGk ? 1.15 : 1.0) * (isFarReach ? 1.15 : 1.0);
-              if (Math.random() < diffProfile.gkReflex * 0.85 * speedPenalty * gkBonus) {
-                if (ballSpd < 21) {
+
+              // Base save chance is VERY HIGH (~94-99%) on non-corner shots; only extreme dead corners beat the keeper!
+              let saveChance = isDeadCorner ? 0.28 : cornerRatio > 0.72 ? 0.78 : 0.96;
+              if (ballSpd > 48) saveChance *= 0.84;
+              else if (ballSpd > 38) saveChance *= 0.92;
+
+              // Apply GK Traits!
+              if (isReflexCat) saveChance += 0.1;
+              if (isSpiderGk) saveChance += 0.08;
+              if (isFarReach && cornerRatio > 0.65) saveChance += 0.14;
+              if (isFootwork && bPos.y < 0.75) saveChance += 0.18;
+              if (is1v1Wall && distBallToGoal < 12) saveChance += 0.15;
+              if (isPkStopper && isDeadCorner) saveChance += 0.16;
+              saveChance = Math.min(isDeadCorner ? 0.52 : 0.99, saveChance);
+
+              if (Math.random() < saveChance) {
+                if (ballSpd < 25) {
                   carrierIdRef.current = p.id;
                   lastTouchPlayerRef.current = p;
                   lastTouchTeamRef.current = p.team;
@@ -4535,11 +4637,13 @@ export const MatchEngine: React.FC = () => {
                     setSkillCallout('🧤 GK 볼 캐치! S 짧은 빌드업 · W 빠른 패스 · A 롱 킥!');
                   }
                 } else {
+                  // Safe Deflector pushes rebounds cleanly wide to the touchline away from strikers!
+                  const wideSide = bPos.z >= 0 ? 1 : -1;
                   body.setLinvel(
                     {
-                      x: attackDir * (8 + Math.random() * 5),
-                      y: 3.5 + Math.random() * 2,
-                      z: (bPos.z >= 0 ? 1 : -1) * (7 + Math.random() * 6),
+                      x: attackDir * (isDeflector ? 10 + Math.random() * 4 : 7.5 + Math.random() * 4.5),
+                      y: 3.2 + Math.random() * 1.8,
+                      z: wideSide * (isDeflector ? 11 + Math.random() * 4 : 7 + Math.random() * 5),
                     },
                     true
                   );
@@ -4549,17 +4653,23 @@ export const MatchEngine: React.FC = () => {
                 }
                 footballAudio.playKick('pass');
                 p.anim = 'gk-roar';
-                p.animTimer = 1.15;
+                p.animTimer = 1.1;
                 broadcastCommentary.trigger('save', {
                   player: getPlayerName(p.data, store.useRealNames),
                 });
-                p.dirtLevel = Math.min(1, (p.dirtLevel ?? 0) + 0.25);
+                p.dirtLevel = Math.min(1, (p.dirtLevel ?? 0) + 0.22);
                 triggerManagerReaction(p.team === 'home' ? 'away' : 'home', 'head-clutch', 2.4);
                 stadiumFx.crowdExcitement = Math.min(1, stadiumFx.crowdExcitement + 0.35);
-                store.setBanner(
-                  isFarReach ? '🦅 슈퍼 다이빙 선방!' : isSpiderGk ? '🧤 거미손 슈퍼 세이브!' : 'SUPER SAVE!',
-                  `${getPlayerName(p.data, store.useRealNames)} 결정적 선방 후 포효!`
-                );
+                const saveBadge = isFootwork && bPos.y < 0.75
+                  ? '🦵 발 선방 장인 세이브!'
+                  : isReflexCat
+                  ? '🐆 고양이 반사신경 선방!'
+                  : isFarReach
+                  ? '🦅 슈퍼 다이빙 선방!'
+                  : isSpiderGk
+                  ? '🧤 거미손 슈퍼 세이브!'
+                  : 'SUPER SAVE!';
+                store.setBanner(saveBadge, `${getPlayerName(p.data, store.useRealNames)} 완벽한 선방!`);
                 bannerClearTimerRef.current = 1.3;
                 if (replayBufferRef.current.length > 12) {
                   const minSave = Math.max(
@@ -4875,9 +4985,11 @@ export const MatchEngine: React.FC = () => {
         const dz = targetZ - p.z;
         const dist = Math.hypot(dx, dz);
         const isSweeperRush = p.rolePos === 'GK' && hasTrait(p.traits, 'sweeper-keeper');
+        const gkReactBoost = p.rolePos === 'GK' ? 1.48 : 1.0;
         const speedCap =
           baseMaxSpeed *
-          (isSweeperRush ? 1.3 : 1.0) *
+          gkReactBoost *
+          (isSweeperRush ? 1.15 : 1.0) *
           (p.team === activeAiTeam || isRefereeMode ? diffProfile.aiSpeedMult : 0.96) *
           (aiWantSprint && p.stamina > 12 ? 1.24 : 0.88) *
           dribbleDrag;

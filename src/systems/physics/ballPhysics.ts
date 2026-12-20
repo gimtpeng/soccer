@@ -217,14 +217,14 @@ export function computeKickSolution(params: {
     const loft = whipActive
       ? 5.2 + Math.min(3.2, dist * 0.08 + p * 1.6)
       : 6.8 + Math.min(4.8, dist * 0.1 + p * 2.6);
-    // Gentle, realistic subtle whip (reduced from 4.5 -> 1.6 so crosses stay crisp & accurate!)
+    // Natural, clean football cross arc (subtle realistic curl, zero exaggerated boomerang!)
     const inwardZSign = shooterZ >= 0 ? -1 : 1;
     const curveSign = -inwardZSign * attackDir;
     return {
       vx: dx * speed,
       vy: loft,
       vz: dz * speed,
-      spin: whipActive ? { curveY: curveSign * 1.6, dipY: 1.4 } : { curveY: 0, dipY: 0 },
+      spin: whipActive ? { curveY: curveSign * 0.55, dipY: 0.45 } : { curveY: 0, dipY: 0 },
       trailKind: whipActive ? 'finesse' : 'none',
       triggeredTrait: whipActive ? 'whipped-pass' : hasLongBallPro ? 'long-ball-pro' : undefined,
     };
@@ -244,7 +244,7 @@ export function computeKickSolution(params: {
   const fx = toGoalX / gLen;
   const fz = toGoalZ / gLen;
 
-  // 🔫 LASER SHOOTER: Direct shot right after receiving a Through Pass -> SUPERSONIC NEON LASER BEAM!
+  // 🔫 LASER SHOOTER: Direct shot right after receiving a Through Pass -> crisp fast strike (balanced!)
   if (
     hasLaserShooter &&
     isAfterThroughPass &&
@@ -254,13 +254,13 @@ export function computeKickSolution(params: {
       action === 'volley' ||
       action === 'finesse')
   ) {
-    const speed = (82 + p * 32) * shootFactor; // blistering ~110-130 m/s straight laser beam!
-    const distLift = Math.min(2.6, distToGoal * 0.06);
+    const speed = (42 + p * 14) * shootFactor;
+    const distLift = Math.min(2.2, distToGoal * 0.055);
     return {
       vx: fx * speed,
-      vy: 1.2 + distLift + p * 1.3,
+      vy: 1.2 + distLift + p * 1.1,
       vz: fz * speed,
-      spin: { curveY: 0, dipY: 8.5 },
+      spin: { curveY: 0, dipY: 3.6 },
       trailKind: 'laser',
       triggeredTrait: 'laser-shooter',
     };
@@ -314,20 +314,20 @@ export function computeKickSolution(params: {
     };
   }
 
-  // FINESSE SHOT (Z + D) — Subtle, classy realistic football curl (never exaggerated boomerang!)
+  // FINESSE SHOT (Z + D) — Clean, natural realistic football curler (no weird exaggerated arc!)
   if (action === 'finesse') {
     const inwardZSign = shooterZ >= 0 ? -1 : 1;
     const useTrivela = hasTrivela && !fromFreeKick && Math.abs(shooterZ) < 10;
     const effectiveZSign = useTrivela ? -inwardZSign : inwardZSign;
     const curveSign = -effectiveZSign * attackDir;
 
-    const deadBallBonus = fromFreeKick && hasDeadBall ? 1.25 : fromFreeKick ? 1.12 : 1.0;
-    // Calibrated gentle realistic curl (2.6 ~ 3.8 m/s² -> graceful ~0.9m - 1.4m tuck into far post!)
+    const deadBallBonus = fromFreeKick && hasDeadBall ? 1.18 : fromFreeKick ? 1.08 : 1.0;
+    // Natural, smooth football curl (1.05 ~ 1.55 m/s²)
     const curveAccel =
-      (hasFinessePlus || useTrivela ? 3.7 : 2.5) * (0.8 + p * 0.32) * deadBallBonus;
+      (hasFinessePlus || useTrivela ? 1.55 : 1.05) * (0.85 + p * 0.25) * deadBallBonus;
 
-    const compMeters = hasFinessePlus || (fromFreeKick && hasDeadBall) ? 1.35 : 0.9;
-    const farPostZ = effectiveZSign * (GOAL_HALF_WIDTH * 0.72) - effectiveZSign * compMeters;
+    const compMeters = hasFinessePlus || (fromFreeKick && hasDeadBall) ? 0.52 : 0.34;
+    const farPostZ = effectiveZSign * (GOAL_HALF_WIDTH * 0.78) - effectiveZSign * compMeters;
     const finToX = goalX - shooterX;
     const finToZ = farPostZ - shooterZ;
     const finLen = Math.hypot(finToX, finToZ) || 1;
@@ -335,18 +335,18 @@ export function computeKickSolution(params: {
     const rz = finToZ / finLen;
 
     const speed =
-      (25 + p * 11) *
+      (25 + p * 10) *
       effectiveShootFactor *
-      (hasFinessePlus ? 1.06 : 1.0) *
-      (fromFreeKick && hasDeadBall ? 1.12 : 1.0);
-    const wallLift = fromFreeKick ? 2.0 : 0;
-    const vy = 2.9 + wallLift + Math.min(2.4, distToGoal * 0.07) + p * 1.9;
+      (hasFinessePlus ? 1.05 : 1.0) *
+      (fromFreeKick && hasDeadBall ? 1.08 : 1.0);
+    const wallLift = fromFreeKick ? 2.1 : 0;
+    const vy = 2.6 + wallLift + Math.min(2.0, distToGoal * 0.06) + p * 1.6;
 
     return {
       vx: rx * speed,
       vy,
       vz: rz * speed,
-      spin: { curveY: curveSign * curveAccel, dipY: fromFreeKick ? 4.8 : 2.4 },
+      spin: { curveY: curveSign * curveAccel, dipY: fromFreeKick ? 2.8 : 1.15 },
       trailKind: fromFreeKick && hasDeadBall ? 'acrobatic' : 'finesse',
       triggeredTrait:
         fromFreeKick && hasDeadBall
@@ -376,14 +376,13 @@ export function computeKickSolution(params: {
     };
   }
 
-  // ULTRA-CHARGED POWER SHOT (C + D / Shift + D) + TORPEDO + KNUCKLEBALL!
+  // POWER SHOT (C + D / Shift + D) — Nerfed to realistic heavy strike speed (~38-52 m/s, fair vs pro GK!)
   if (action === 'power-shot') {
-    const rocketMult = hasTorpedo ? 1.28 : hasKnuckle ? 1.22 : 1.0;
-    // Blistering cannonball velocity (up to ~95 m/s base, ~122 m/s with Torpedo trait!!)
-    const speed = (62 + p * 28) * shootFactor * rocketMult;
-    const distLift = Math.min(3.0, distToGoal * 0.068);
-    const vy = 1.6 + distLift + p * 1.9;
-    const dip = hasKnuckle ? 13.0 : hasTorpedo ? 10.5 : 8.0;
+    const rocketMult = hasTorpedo ? 1.1 : hasKnuckle ? 1.08 : 1.0;
+    const speed = (34 + p * 12) * shootFactor * rocketMult;
+    const distLift = Math.min(2.5, distToGoal * 0.055);
+    const vy = 1.5 + distLift + p * 1.4;
+    const dip = hasKnuckle ? 4.6 : hasTorpedo ? 3.8 : 2.8;
     return {
       vx: fx * speed,
       vy,
@@ -391,7 +390,7 @@ export function computeKickSolution(params: {
       spin: {
         curveY: 0,
         dipY: dip,
-        knuckleWobble: hasKnuckle ? 4.2 : 1.35,
+        knuckleWobble: hasKnuckle ? 1.4 : 0.45,
         wobblePhase: Math.random() * 6.28,
       },
       trailKind: hasTorpedo || hasKnuckle ? 'torpedo' : 'power',
@@ -399,13 +398,13 @@ export function computeKickSolution(params: {
     };
   }
 
-  // LOW DRIVEN SHOT (X + D) — Supercharged by Low Driven Pro!
+  // LOW DRIVEN SHOT (X + D) — Enhanced by Low Driven Pro!
   if (action === 'low-driven') {
-    const ldBoost = hasLowDrivenPro ? 1.32 : hasTorpedo ? 1.15 : 1.0;
-    const speed = (34 + p * 16) * shootFactor * ldBoost;
+    const ldBoost = hasLowDrivenPro ? 1.16 : hasTorpedo ? 1.08 : 1.0;
+    const speed = (30 + p * 11) * shootFactor * ldBoost;
     return {
       vx: fx * speed,
-      vy: 0.25 + p * 0.45,
+      vy: 0.25 + p * 0.35,
       vz: fz * speed,
       spin: { curveY: 0, dipY: 0 },
       trailKind: hasLowDrivenPro || hasTorpedo ? 'torpedo' : 'power',
@@ -413,10 +412,10 @@ export function computeKickSolution(params: {
     };
   }
 
-  // STANDARD SHOT (D) — auto-Torpedo from long range (>= 19m) if Torpedo/Knuckleball!
+  // STANDARD SHOT (D) — balanced long-range Torpedo/Knuckleball
   if ((hasTorpedo || hasKnuckle) && distToGoal >= 19 && p >= 0.45) {
-    const speed = (60 + p * 25) * shootFactor;
-    const vy = 2.0 + Math.min(2.8, distToGoal * 0.07) + p * 1.8;
+    const speed = (33 + p * 11) * shootFactor;
+    const vy = 1.8 + Math.min(2.2, distToGoal * 0.06) + p * 1.4;
     return {
       vx: fx * speed,
       vy,

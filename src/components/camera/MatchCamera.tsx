@@ -1,7 +1,7 @@
 import React, { useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
-import { CameraMode, MatchPhase } from '../../types/game';
+import { CameraMode, MatchPhase, SetPieceType } from '../../types/game';
 import { HALF_LENGTH } from '../../systems/physics/ballPhysics';
 import { stadiumFx } from '../../systems/stadiumFx';
 import { useGameStore } from '../../store/gameStore';
@@ -25,6 +25,11 @@ export interface CameraFocusData {
   userAttackDir: 1 | -1;
   shakeIntensity: number;
   celebStyle?: string;
+  setPieceType?: SetPieceType;
+  takerX?: number;
+  takerZ?: number;
+  setPieceAimX?: number;
+  setPieceAimZ?: number;
 }
 
 interface MatchCameraProps {
@@ -116,7 +121,27 @@ export const MatchCamera: React.FC<MatchCameraProps> = ({ focusRef }) => {
       return;
     }
 
-    // EA FC 27 Cinematic Set-Piece Framing (Over-the-shoulder Corner & Free-Kick Angle!)
+    // Direct Free-Kick Taker Over-the-Shoulder POV Camera (right behind kicker looking past ball & wall toward goal!)
+    if (f.matchPhase === 'set-piece' && f.setPieceType === 'freekick') {
+      const tx = f.takerX ?? f.ballX;
+      const tz = f.takerZ ?? f.ballZ;
+      const rawAx = f.setPieceAimX ?? ((f.ballX >= 0 ? HALF_LENGTH : -HALF_LENGTH) - f.ballX);
+      const rawAz = f.setPieceAimZ ?? -f.ballZ;
+      const aLen = Math.hypot(rawAx, rawAz) || 1;
+      const nx = rawAx / aLen;
+      const nz = rawAz / aLen;
+      // Right-shoulder slight lateral offset so kicker never blocks the ball!
+      const sideX = -nz * 0.45;
+      const sideZ = nx * 0.45;
+      desiredPos.current.set(tx - nx * 4.5 + sideX, 2.08, tz - nz * 4.5 + sideZ);
+      desiredLook.current.set(f.ballX + nx * 16, 1.38, f.ballZ + nz * 16);
+      camera.position.lerp(desiredPos.current, Math.min(1, dt * 5.8));
+      currentLook.current.lerp(desiredLook.current, Math.min(1, dt * 6.8));
+      camera.lookAt(currentLook.current);
+      return;
+    }
+
+    // EA FC 27 Cinematic Set-Piece Framing (Over-the-shoulder Corner & Penalty Angle!)
     if (f.matchPhase === 'set-piece' && stadiumFx.setPieceArcVisible) {
       const toGoalX = (f.ballX >= 0 ? HALF_LENGTH : -HALF_LENGTH) - f.ballX;
       const toGoalZ = -f.ballZ;

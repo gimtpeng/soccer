@@ -986,28 +986,28 @@ export const MatchHUD: React.FC = () => {
         )}
 
         {bannerText && matchPhase !== 'halftime' && matchPhase !== 'fulltime' && matchPhase !== 'paused' && (
-          <div className="animate-goal-flash flex flex-col items-center rounded-2xl border border-emerald-400/40 bg-[#060b14]/90 px-10 py-4 text-center shadow-[0_0_60px_rgba(0,229,160,0.3)] backdrop-blur-md">
-            <div className="bg-gradient-to-r from-emerald-300 via-white to-amber-300 bg-clip-text text-4xl font-black tracking-widest text-transparent">
+          <div className="fixed left-4 top-24 z-30 flex max-w-xs flex-col items-start rounded-2xl border-l-4 border-emerald-400 bg-[#060b14]/88 px-4 py-2.5 text-left shadow-[0_8px_32px_rgba(0,0,0,0.65)] backdrop-blur-md">
+            <div className="bg-gradient-to-r from-emerald-300 via-white to-amber-300 bg-clip-text text-lg font-black tracking-wide text-transparent">
               {bannerText}
             </div>
             {bannerSubtext && (
-              <div className="mt-1 text-sm font-bold text-slate-200">{bannerSubtext}</div>
+              <div className="mt-0.5 text-[11px] font-bold leading-snug text-slate-200">{bannerSubtext}</div>
             )}
           </div>
         )}
 
-        {/* INTERACTIVE SET PIECE / FREE KICK / PENALTY CONTROLS GUIDE */}
+        {/* INTERACTIVE SET PIECE / FREE KICK / PENALTY CONTROLS GUIDE (Left-Side Non-Blocking!) */}
         {matchPhase === 'set-piece' && setPieceTeam === userTeam && !isReferee && (
-          <div className="rounded-xl border border-emerald-400/50 bg-[#08121f]/92 px-5 py-2 text-xs font-bold text-emerald-200 shadow-xl backdrop-blur">
+          <div className="fixed left-4 top-44 z-30 max-w-xs rounded-xl border border-emerald-400/50 bg-[#08121f]/90 px-3.5 py-2 text-[11px] font-bold leading-snug text-emerald-200 shadow-xl backdrop-blur">
             {setPiece === 'penalty'
-              ? '👀 PK 심리전 (키퍼 도발 중!): 방향키(시선·조준) → D(강슛) · Z+D(감아차기) · C+D(파워) · Q+D(파넨카!)'
+              ? '👀 PK 심리전: 방향키(조준) → D(강슛) · Z+D(감아차기) · C+D(파워) · Q+D(파넨카)'
               : setPiece === 'kickoff'
-              ? '⚽ KICK OFF! 방향키(동료 선택) → S / W / Space 첫 패스를 연결해야 경기가 시작됩니다!'
+              ? '⚽ KICK OFF: 방향키(동료 선택) → S / W / Space 패스로 시작!'
               : setPiece === 'freekick'
-              ? '📐 직접 프리킥 (배니싱 스프레이 + 🐊 악어 수비벽): 방향키 → Z+D(감아차기) · C+D(무회전 파워) · S(패스)'
+              ? '📐 직접 프리킥: 방향키(조준) → Z+D(감아차기) · C+D(파워) · S(패스)'
               : setPiece === 'throwin'
-              ? '🙌 스로인: 방향키(조준) → F(스로인 페이크!) · S(짧은 스로인) · A(롱 스로인)'
-              : '🎯 세트피스: 방향키(조준) → S(패스) · A(크로스/로빙) · D(킥)'}
+              ? '🙌 스로인: 방향키(조준) → F(페이크) · S(짧은) · A(롱 스로인)'
+              : '🎯 세트피스: 방향키(조준) → S(패스) · A(크로스) · D(킥)'}
           </div>
         )}
 
@@ -1210,7 +1210,7 @@ export const MatchHUD: React.FC = () => {
         )}
 
         {snapshot.lastSkillCallout && matchPhase === 'playing' && (
-          <div className="rounded-full border border-amber-400/50 bg-[#090e1a]/90 px-4 py-1 text-xs font-black tracking-wider text-amber-300 shadow-lg backdrop-blur">
+          <div className="fixed left-4 top-44 z-30 max-w-xs rounded-xl border-l-4 border-amber-400 bg-[#090e1a]/88 px-3.5 py-2 text-[11px] font-black leading-snug tracking-wide text-amber-300 shadow-lg backdrop-blur">
             {snapshot.lastSkillCallout}
           </div>
         )}

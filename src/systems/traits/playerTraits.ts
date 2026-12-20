@@ -334,6 +334,54 @@ export const TRAIT_LIST: TraitMetadata[] = [
     shortDesc: '중거리·파워슛·감아차기 대응 다이빙 리치 +25% & 선방 보너스',
   },
   {
+    id: 'gk-footwork',
+    name: '발 선방 장인',
+    icon: '🦵',
+    color: '#10b981',
+    bgClass: 'bg-emerald-600/20 text-emerald-200 border-emerald-400/40',
+    shortDesc: '낮고 빠른 땅볼 슛·근거리 슈팅을 발로 순간 차단하는 선방 특화',
+  },
+  {
+    id: 'gk-1v1-wall',
+    name: '1대1 철벽',
+    icon: '🛡️',
+    color: '#0ea5e9',
+    bgClass: 'bg-sky-600/20 text-sky-200 border-sky-400/40',
+    shortDesc: '1대1 단독 돌파 상황에서 각도 좁히기 속도·근접 선방력 극대화',
+  },
+  {
+    id: 'gk-cross-claimer',
+    name: '공중볼 지배자',
+    icon: '🙌',
+    color: '#06b6d4',
+    bgClass: 'bg-cyan-600/20 text-cyan-200 border-cyan-400/40',
+    shortDesc: '박스 안 크로스·코너킥 공중볼 적극 펀칭 및 공중 캐치 범위 대폭 확대',
+  },
+  {
+    id: 'gk-reflex-cat',
+    name: '고양이 반사신경',
+    icon: '🐆',
+    color: '#facc15',
+    bgClass: 'bg-yellow-500/20 text-yellow-200 border-yellow-400/40',
+    shortDesc: '초근접 슈팅과 리바운드 세컨드 슛을 연속 반응해 막아내는 초고속 반사',
+  },
+  {
+    id: 'gk-deflector',
+    name: '세이프 패링',
+    icon: '🧤',
+    color: '#38bdf8',
+    bgClass: 'bg-sky-500/20 text-sky-200 border-sky-400/40',
+    shortDesc: '강한 슈팅을 쳐낼 때 상대 공격수가 없는 측면 안전지대로 정확히 유도',
+  },
+  {
+    id: 'gk-penalty-stopper',
+    name: 'PK 수호신',
+    icon: '🎯',
+    color: '#a855f7',
+    bgClass: 'bg-purple-600/20 text-purple-200 border-purple-400/40',
+    shortDesc: '페널티킥·직접 프리킥 구석 코스를 끝까지 읽고 막아내는 수호신',
+  },
+  {
     id: 'big-game-hunter',
     name: '빅게임 헌터',
     icon: '🔥',
@@ -441,16 +489,19 @@ const SIGNATURE_PLAYER_TRAITS: Record<string, TraitId[]> = {
   'Alphonso Davies': ['quick-step', 'speedster', 'slide-master'],
   'Jeremie Frimpong': ['quick-step', 'speedster', 'whipped-pass'],
 
-  // Goalkeepers (Spider GK / Sweeper Keeper / Far Reach)
-  '조현우': ['spider-gk', 'gk-far-reach', 'sweeper-keeper'],
-  'Alisson': ['spider-gk', 'sweeper-keeper', 'gk-far-reach'],
-  'Thibaut Courtois': ['gk-far-reach', 'spider-gk'],
-  'Gianluigi Donnarumma': ['gk-far-reach', 'spider-gk'],
-  'Mike Maignan': ['sweeper-keeper', 'gk-far-reach'],
-  'Yann Sommer': ['spider-gk', 'gk-far-reach'],
-  'Jan Oblak': ['gk-far-reach', 'spider-gk'],
-  'Manuel Neuer': ['sweeper-keeper', 'spider-gk'],
-  'Emiliano Martinez': ['spider-gk', 'gk-far-reach'],
+  // Goalkeepers (Expanded Pro GK Trait Suite!)
+  '조현우': ['spider-gk', 'gk-reflex-cat', 'gk-far-reach', 'gk-1v1-wall'],
+  'Alisson': ['spider-gk', 'sweeper-keeper', 'gk-1v1-wall', 'gk-deflector'],
+  'Thibaut Courtois': ['gk-far-reach', 'spider-gk', 'gk-cross-claimer', 'gk-1v1-wall'],
+  'Gianluigi Donnarumma': ['gk-far-reach', 'gk-reflex-cat', 'gk-penalty-stopper', 'gk-cross-claimer'],
+  'Mike Maignan': ['sweeper-keeper', 'gk-reflex-cat', 'gk-footwork', 'gk-deflector'],
+  'Yann Sommer': ['spider-gk', 'gk-reflex-cat', 'gk-footwork', 'gk-penalty-stopper'],
+  'Jan Oblak': ['gk-far-reach', 'spider-gk', 'gk-1v1-wall', 'gk-deflector'],
+  'Manuel Neuer': ['sweeper-keeper', 'gk-1v1-wall', 'gk-cross-claimer', 'gk-footwork'],
+  'Emiliano Martinez': ['gk-penalty-stopper', 'spider-gk', 'gk-1v1-wall', 'gk-cross-claimer'],
+  'Ederson': ['sweeper-keeper', 'gk-footwork', 'gk-deflector'],
+  'Marc-André ter Stegen': ['gk-reflex-cat', 'gk-footwork', 'gk-1v1-wall'],
+  'David Raya': ['gk-cross-claimer', 'gk-reflex-cat', 'sweeper-keeper'],
 };
 
 // Authentic Per-Player Signature Goal Celebrations (played automatically once if user doesn't pick 1~6)
@@ -546,9 +597,15 @@ export function getPlayerTraits(player: PlayerData): TraitId[] {
 
   if (player.position === 'GK') {
     if (player.overall >= 82) derived.push('gk-far-reach');
-    if (player.overall >= 79) derived.push('spider-gk');
-    if (pac >= 55) derived.push('sweeper-keeper');
-    return derived.slice(0, 2);
+    if (player.overall >= 78) derived.push('gk-reflex-cat');
+    if (player.overall >= 76) derived.push('spider-gk');
+    if (player.heightCm >= 188) derived.push('gk-cross-claimer');
+    if (def >= 74 || player.overall >= 79) derived.push('gk-1v1-wall');
+    if (pac >= 52) derived.push('gk-footwork');
+    if (pas >= 72) derived.push('gk-deflector');
+    if (pac >= 56) derived.push('sweeper-keeper');
+    if (derived.length === 0) derived.push('gk-reflex-cat', 'gk-1v1-wall');
+    return derived.slice(0, 4);
   }
 
   if (player.position === 'ST' && sho >= 83) derived.push('laser-shooter');
