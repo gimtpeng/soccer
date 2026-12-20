@@ -283,6 +283,7 @@ export function attachMultiplayerWebSocketServer(httpServer, wsPath = '/ws-multi
       reconnectTimer: null,
       settings: {
         halfDurationSec: 180,
+        tieBreaker: 'extra-time-penalties',
         timeOfDay: 'night',
         weather: 'clear',
       },

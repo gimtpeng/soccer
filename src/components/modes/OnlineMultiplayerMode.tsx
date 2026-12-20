@@ -20,7 +20,7 @@ import { useGameStore } from '../../store/gameStore';
 import { ALL_CLUBS, getClubById, getClubName } from '../../data/leagues';
 import { NATIONAL_CLUBS, NATIONAL_FLAG_MAP } from '../../data/nationalTeams';
 import { getDerbyMatch } from '../../data/rivalries';
-import { FormationId, TimeOfDay, WeatherCondition } from '../../types/game';
+import { FormationId, TieBreakerMode, TimeOfDay, WeatherCondition } from '../../types/game';
 import {
   multiplayerClient,
   MultiplayerLobbySnapshot,
@@ -57,6 +57,7 @@ export const OnlineMultiplayerMode: React.FC = () => {
         awayFormation: room.guest?.formation ?? '4-3-3',
         difficulty: 'professional',
         halfDurationSec: room.settings.halfDurationSec ?? 180,
+        tieBreaker: room.settings.tieBreaker ?? 'extra-time-penalties',
         timeOfDay: room.settings.timeOfDay ?? 'night',
         weather: room.settings.weather ?? 'clear',
         onlineRole: role,
@@ -338,28 +339,43 @@ export const OnlineMultiplayerMode: React.FC = () => {
                 </div>
 
                 {/* AWAY (GUEST) */}
-                <div className="rounded-2xl border border-sky-400/35 bg-slate-900/80 p-4">
+                <div
+                  className={`rounded-2xl border p-4 transition ${
+                    room.guest?.ready
+                      ? 'border-emerald-400/70 bg-emerald-950/35 shadow-[0_0_24px_rgba(16,185,129,0.2)]'
+                      : 'border-sky-400/35 bg-slate-900/80'
+                  }`}
+                >
                   <div className="flex items-center justify-between">
                     <span className="rounded-full bg-sky-500/20 px-2.5 py-0.5 text-[10px] font-black text-sky-300">
                       AWAY · 도전자
                     </span>
-                    <span className="text-xs font-black text-sky-300">
-                      {room.guest ? (room.guest.ready ? '✅ READY' : '준비 대기') : '입장 대기 중...'}
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-xs font-black ${
+                        room.guest?.ready
+                          ? 'bg-emerald-500/25 text-emerald-300'
+                          : 'text-sky-300'
+                      }`}
+                    >
+                      {room.guest ? (room.guest.ready ? '✅ READY (준비 완료)' : '준비 대기') : '입장 대기 중...'}
                     </span>
                   </div>
                   {room.guest ? (
                     <>
                       <div className="mt-2 text-lg font-black text-white">{room.guest.nickname}</div>
                       <div className="mt-3 space-y-2">
-                        <label className="block text-[11px] font-bold text-slate-400">원정 팀 선택</label>
+                        <label className="block text-[11px] font-bold text-slate-400">
+                          원정 팀 선택 {room.guest.ready && !isHost ? '(준비 취소 후 변경 가능)' : ''}
+                        </label>
                         <select
-                          disabled={isHost}
+                          disabled={isHost || Boolean(room.guest.ready)}
                           value={room.guest.clubId}
                           onChange={(e) => multiplayerClient.updateRoomSettings({ clubId: e.target.value })}
                           className="w-full rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-xs font-bold text-white disabled:opacity-65"
                         >
                           {topClubs.map((c) => (
                             <option key={c.id} value={c.id}>
+                              {NATIONAL_FLAG_MAP[c.id] ? `${NATIONAL_FLAG_MAP[c.id]} ` : ''}
                               {getClubName(c, useRealNames)} (OVR {c.rating})
                             </option>
                           ))}
@@ -368,7 +384,7 @@ export const OnlineMultiplayerMode: React.FC = () => {
                           {(['4-3-3', '4-4-2', '4-2-3-1'] as FormationId[]).map((f) => (
                             <button
                               key={f}
-                              disabled={isHost}
+                              disabled={isHost || Boolean(room.guest?.ready)}
                               onClick={() => multiplayerClient.updateRoomSettings({ formation: f })}
                               className={`flex-1 rounded-lg py-1.5 text-xs font-black ${
                                 room.guest?.formation === f
@@ -420,49 +436,57 @@ export const OnlineMultiplayerMode: React.FC = () => {
 
               {/* Match Environment Settings (Host Editable) */}
               <div className="rounded-2xl border border-white/10 bg-slate-950/75 p-4">
-                <div className="text-xs font-black text-slate-300">🏟️ 경기 환경 설정 (방장 변경 가능)</div>
-                <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div className="text-xs font-black text-slate-300">🏟️ 경기 설정 (방장 변경 가능)</div>
+                <div className="mt-3 space-y-3">
+                  {/* Match Duration: 1 ~ 10 minutes */}
                   <div>
-                    <div className="mb-1 text-[11px] text-slate-400">전/후반 시간</div>
-                    <div className="flex gap-1">
-                      {[60, 120, 180].map((sec) => (
-                        <button
-                          key={sec}
-                          disabled={!isHost}
-                          onClick={() =>
-                            multiplayerClient.updateRoomSettings({ settings: { halfDurationSec: sec } })
-                          }
-                          className={`flex-1 rounded-lg py-1.5 text-xs font-black ${
-                            room.settings.halfDurationSec === sec
-                              ? 'bg-amber-400 text-slate-950'
-                              : 'bg-white/5 text-slate-300'
-                          } disabled:opacity-65`}
-                        >
-                          {sec / 60}분
-                        </button>
-                      ))}
+                    <div className="mb-1.5 text-[11px] font-bold text-slate-400">
+                      ⏱️ 경기 시간 (전·후반 각 1~10분) — 현재 {Math.round(room.settings.halfDurationSec / 60)}분
+                    </div>
+                    <div className="grid grid-cols-5 gap-1.5 sm:grid-cols-10">
+                      {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((min) => {
+                        const sec = min * 60;
+                        return (
+                          <button
+                            key={min}
+                            disabled={!isHost}
+                            onClick={() =>
+                              multiplayerClient.updateRoomSettings({ settings: { halfDurationSec: sec } })
+                            }
+                            className={`rounded-lg py-1.5 text-xs font-black transition ${
+                              room.settings.halfDurationSec === sec
+                                ? 'bg-amber-400 text-slate-950'
+                                : 'bg-white/5 text-slate-300 hover:bg-white/15'
+                            } disabled:opacity-65`}
+                          >
+                            {min}분
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
+
+                  {/* Tie-Breaker (Draw / Penalties / Extra Time + Penalties) */}
                   <div>
-                    <div className="mb-1 text-[11px] text-slate-400">시간대</div>
-                    <div className="flex gap-1">
+                    <div className="mb-1.5 text-[11px] font-bold text-slate-400">⚖️ 동점 시 규칙 (연장전 / 승부차기)</div>
+                    <div className="grid grid-cols-3 gap-1.5">
                       {(
                         [
-                          ['day', '낮'],
-                          ['evening', '노을'],
-                          ['night', '야간'],
-                        ] as Array<[TimeOfDay, string]>
-                      ).map(([tod, lbl]) => (
+                          ['none', '무승부 종료'],
+                          ['penalties', '바로 승부차기'],
+                          ['extra-time-penalties', '연장전 + 승부차기'],
+                        ] as Array<[TieBreakerMode, string]>
+                      ).map(([tb, lbl]) => (
                         <button
-                          key={tod}
+                          key={tb}
                           disabled={!isHost}
                           onClick={() =>
-                            multiplayerClient.updateRoomSettings({ settings: { timeOfDay: tod } })
+                            multiplayerClient.updateRoomSettings({ settings: { tieBreaker: tb } })
                           }
-                          className={`flex-1 rounded-lg py-1.5 text-xs font-black ${
-                            room.settings.timeOfDay === tod
-                              ? 'bg-sky-400 text-slate-950'
-                              : 'bg-white/5 text-slate-300'
+                          className={`rounded-lg py-1.5 text-xs font-black transition ${
+                            (room.settings.tieBreaker ?? 'extra-time-penalties') === tb
+                              ? 'bg-rose-400 text-slate-950'
+                              : 'bg-white/5 text-slate-300 hover:bg-white/15'
                           } disabled:opacity-65`}
                         >
                           {lbl}
@@ -470,34 +494,72 @@ export const OnlineMultiplayerMode: React.FC = () => {
                       ))}
                     </div>
                   </div>
-                  <div>
-                    <div className="mb-1 text-[11px] text-slate-400">날씨</div>
-                    <div className="flex gap-1">
-                      {(
-                        [
-                          ['clear', '맑음'],
-                          ['rain', '비'],
-                          ['snow', '눈'],
-                        ] as Array<[WeatherCondition, string]>
-                      ).map(([w, lbl]) => (
-                        <button
-                          key={w}
-                          disabled={!isHost}
-                          onClick={() =>
-                            multiplayerClient.updateRoomSettings({ settings: { weather: w } })
-                          }
-                          className={`flex-1 rounded-lg py-1.5 text-xs font-black ${
-                            room.settings.weather === w
-                              ? 'bg-emerald-400 text-slate-950'
-                              : 'bg-white/5 text-slate-300'
-                          } disabled:opacity-65`}
-                        >
-                          {lbl}
-                        </button>
-                      ))}
+
+                  {/* Time of Day & Weather */}
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <div className="mb-1 text-[11px] text-slate-400">시간대</div>
+                      <div className="flex gap-1">
+                        {(
+                          [
+                            ['day', '낮'],
+                            ['evening', '노을'],
+                            ['night', '야간'],
+                          ] as Array<[TimeOfDay, string]>
+                        ).map(([tod, lbl]) => (
+                          <button
+                            key={tod}
+                            disabled={!isHost}
+                            onClick={() =>
+                              multiplayerClient.updateRoomSettings({ settings: { timeOfDay: tod } })
+                            }
+                            className={`flex-1 rounded-lg py-1.5 text-xs font-black ${
+                              room.settings.timeOfDay === tod
+                                ? 'bg-sky-400 text-slate-950'
+                                : 'bg-white/5 text-slate-300'
+                            } disabled:opacity-65`}
+                          >
+                            {lbl}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="mb-1 text-[11px] text-slate-400">날씨</div>
+                      <div className="flex gap-1">
+                        {(
+                          [
+                            ['clear', '맑음'],
+                            ['rain', '비'],
+                            ['snow', '눈'],
+                          ] as Array<[WeatherCondition, string]>
+                        ).map(([w, lbl]) => (
+                          <button
+                            key={w}
+                            disabled={!isHost}
+                            onClick={() =>
+                              multiplayerClient.updateRoomSettings({ settings: { weather: w } })
+                            }
+                            className={`flex-1 rounded-lg py-1.5 text-xs font-black ${
+                              room.settings.weather === w
+                                ? 'bg-emerald-400 text-slate-950'
+                                : 'bg-white/5 text-slate-300'
+                            } disabled:opacity-65`}
+                          >
+                            {lbl}
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   </div>
                 </div>
+
+                {/* Guest Ready Status Banner */}
+                {!isHost && mySlot?.ready && (
+                  <div className="mt-3 flex items-center justify-between rounded-xl border border-emerald-400/50 bg-emerald-500/15 px-3.5 py-2 text-xs font-black text-emerald-200">
+                    <span>✅ 준비 완료! 방장이 경기 시작을 누르면 자동으로 3D 경기장에 입장합니다.</span>
+                  </div>
+                )}
 
                 {/* Action Button */}
                 <div className="mt-4 flex flex-wrap gap-3">
@@ -511,7 +573,7 @@ export const OnlineMultiplayerMode: React.FC = () => {
                       }`}
                     >
                       <CheckCircle2 className="h-5 w-5" />
-                      {mySlot?.ready ? '준비 완료! (방장 시작 대기 중)' : '준비 완료 누르기'}
+                      {mySlot?.ready ? '✅ 준비 완료 (클릭 시 준비 취소)' : '준비 완료 누르기'}
                     </button>
                   ) : (
                     <button
@@ -520,7 +582,11 @@ export const OnlineMultiplayerMode: React.FC = () => {
                       className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-400 to-teal-400 py-3.5 text-sm font-black text-slate-950 shadow-xl transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       <Play className="h-5 w-5 fill-current" />
-                      {room.guest ? '⚽ 3D 실시간 온라인 경기 킥오프!' : '상대방 입장 대기 중...'}
+                      {!room.guest
+                        ? '상대방 입장 대기 중...'
+                        : room.guest.ready
+                        ? '⚽ 상대 준비 완료! 3D 온라인 경기 킥오프!'
+                        : '⚽ 3D 실시간 온라인 경기 킥오프!'}
                     </button>
                   )}
                 </div>

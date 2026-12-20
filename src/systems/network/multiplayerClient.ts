@@ -1,4 +1,4 @@
-import { AnimationState, FormationId, MatchPhase, SetPieceType, TimeOfDay, WeatherCondition } from '../../types/game';
+import { AnimationState, FormationId, MatchPhase, SetPieceType, TieBreakerMode, TimeOfDay, WeatherCondition } from '../../types/game';
 
 /**
  * Real-Time Online Multiplayer Client, Snapshot Interpolator & Reconnect Engine (Wave 35)
@@ -89,6 +89,7 @@ export interface OnlineRoomSlot {
 
 export interface OnlineRoomSettings {
   halfDurationSec: number;
+  tieBreaker?: TieBreakerMode;
   timeOfDay: TimeOfDay;
   weather: WeatherCondition;
 }

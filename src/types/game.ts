@@ -282,6 +282,8 @@ export type MatchPhase =
   | 'fulltime'
   | 'paused';
 
+export type TieBreakerMode = 'none' | 'penalties' | 'extra-time-penalties';
+
 export interface MatchConfig {
   mode: GameMode;
   homeClubId: string;
@@ -291,6 +293,7 @@ export interface MatchConfig {
   awayFormation: FormationId;
   difficulty: DifficultyId;
   halfDurationSec: number;
+  tieBreaker?: TieBreakerMode;
   timeOfDay: TimeOfDay;
   weather?: WeatherCondition;
   lockedPlayerId?: string;

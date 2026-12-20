@@ -4,7 +4,7 @@ import { useGameStore } from '../../store/gameStore';
 import { LEAGUES, LEAGUE_MAP, getClubById, getClubName, getLeagueName, getPlayerName } from '../../data/leagues';
 import { NATIONAL_CLUBS, NATIONAL_FLAG_MAP } from '../../data/nationalTeams';
 import { getDerbyMatch } from '../../data/rivalries';
-import { DifficultyId, FormationId, LeagueId, TimeOfDay, WeatherCondition } from '../../types/game';
+import { DifficultyId, FormationId, LeagueId, TieBreakerMode, TimeOfDay, WeatherCondition } from '../../types/game';
 
 type KickOffLeagueTab = LeagueId | 'national';
 import { DIFFICULTY_PROFILES } from '../../systems/ai/formations';
@@ -23,6 +23,7 @@ export const KickOffSetup: React.FC = () => {
   const [awayFormation, setAwayFormation] = useState<FormationId>('4-3-3');
   const [difficulty, setDifficulty] = useState<DifficultyId>('amateur');
   const [halfDurationSec, setHalfDurationSec] = useState<number>(180);
+  const [tieBreaker, setTieBreaker] = useState<TieBreakerMode>('none');
   const [timeOfDay, setTimeOfDay] = useState<TimeOfDay>('night');
   const [weather, setWeather] = useState<WeatherCondition>('clear');
   const [userTeam, setUserTeam] = useState<'home' | 'away'>('home');
@@ -83,6 +84,7 @@ export const KickOffSetup: React.FC = () => {
       awayFormation,
       difficulty,
       halfDurationSec,
+      tieBreaker,
       timeOfDay,
       weather,
     });
@@ -470,20 +472,42 @@ export const KickOffSetup: React.FC = () => {
 
           {/* Match Duration */}
           <div>
-            <div className="mb-2 text-xs font-bold text-slate-300">경기 시간 (전·후반 각)</div>
-            <div className="grid grid-cols-4 gap-1.5">
-              {[
-                [60, '1분'],
-                [120, '2분'],
-                [180, '3분'],
-                [300, '5분'],
-              ].map(([sec, lbl]) => (
+            <div className="mb-2 text-xs font-bold text-slate-300">
+              경기 시간 (전·후반 각 1~10분)
+            </div>
+            <div className="grid grid-cols-5 gap-1">
+              {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((min) => {
+                const sec = min * 60;
+                return (
+                  <button
+                    key={min}
+                    onClick={() => setHalfDurationSec(sec)}
+                    className={`rounded-lg px-1.5 py-1.5 text-[11px] font-bold transition ${
+                      halfDurationSec === sec
+                        ? 'bg-sky-500 text-slate-950'
+                        : 'bg-white/5 text-slate-300 hover:bg-white/10'
+                    }`}
+                  >
+                    {min}분
+                  </button>
+                );
+              })}
+            </div>
+            <div className="mt-2.5 mb-1.5 text-[11px] font-bold text-slate-300">동점 시 연장전 / 승부차기</div>
+            <div className="grid grid-cols-3 gap-1">
+              {(
+                [
+                  ['none', '무승부'],
+                  ['penalties', '승부차기'],
+                  ['extra-time-penalties', '연장+PK'],
+                ] as Array<[TieBreakerMode, string]>
+              ).map(([tb, lbl]) => (
                 <button
-                  key={sec}
-                  onClick={() => setHalfDurationSec(Number(sec))}
-                  className={`rounded-lg px-2 py-2 text-xs font-bold transition ${
-                    halfDurationSec === sec
-                      ? 'bg-sky-500 text-slate-950'
+                  key={tb}
+                  onClick={() => setTieBreaker(tb)}
+                  className={`rounded-lg px-1.5 py-1.5 text-[11px] font-bold transition ${
+                    tieBreaker === tb
+                      ? 'bg-rose-400 text-slate-950'
                       : 'bg-white/5 text-slate-300 hover:bg-white/10'
                   }`}
                 >

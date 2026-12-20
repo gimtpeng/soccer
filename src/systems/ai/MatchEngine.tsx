@@ -414,6 +414,7 @@ export const MatchEngine: React.FC = () => {
   const uiSyncTimerRef = useRef(0);
   const localElapsedRef = useRef(0);
   const lastHalfRef = useRef<1 | 2>(1);
+  const extraTimePlayedRef = useRef(false);
   const homePossAccumRef = useRef(0);
   const awayPossAccumRef = useRef(0);
   const refSampleTimerRef = useRef(0);
@@ -465,6 +466,7 @@ export const MatchEngine: React.FC = () => {
     bannerClearTimerRef.current = 1.8;
     localElapsedRef.current = 0;
     lastHalfRef.current = 1;
+    extraTimePlayedRef.current = false;
     homePossAccumRef.current = 0;
     awayPossAccumRef.current = 0;
     setPieceGraceTimerRef.current = 0;
@@ -2233,12 +2235,33 @@ export const MatchEngine: React.FC = () => {
       if (sampled) {
         const { snap, ballX, ballY, ballZ, ballVx, ballVz, players: netPlayers } = sampled;
         body.setTranslation({ x: ballX, y: ballY, z: ballZ }, true);
-        body.setLinvel({ x: ballVx, y: 0, z: ballVz }, true);
+        // Zero local Rapier velocity on Guest so gravity never fights 60fps interpolated host snapshots!
+        body.setLinvel({ x: 0, y: 0, z: 0 }, true);
         stadiumFx.ballX = ballX;
         stadiumFx.ballY = ballY;
         stadiumFx.ballZ = ballZ;
         stadiumFx.liveHomeScore = snap.homeScore;
         stadiumFx.liveAwayScore = snap.awayScore;
+
+        // Keep on-pitch referee smoothly tracking the ball on Guest's screen!
+        const gRef = refereeRenderRef.current;
+        const gTargetRefX = THREE.MathUtils.clamp(ballX * 0.85 - Math.sign(ballX || 1) * 5.2, -HALF_LENGTH + 6, HALF_LENGTH - 6);
+        const gTargetRefZ = THREE.MathUtils.clamp(ballZ * 0.65 + (ballZ >= 0 ? -8.2 : 8.2), -HALF_WIDTH + 4, HALF_WIDTH - 4);
+        const grdx = gTargetRefX - gRef.x;
+        const grdz = gTargetRefZ - gRef.z;
+        const grDist = Math.hypot(grdx, grdz);
+        if (grDist > 1.4) {
+          const gSpd = Math.min(7.2, grDist * 1.6);
+          gRef.x += (grdx / grDist) * gSpd * dt;
+          gRef.z += (grdz / grDist) * gSpd * dt;
+          gRef.rotY = Math.atan2(grdx, grdz);
+          gRef.speed = gSpd;
+          gRef.anim = gSpd > 6 ? 'sprint' : 'jog';
+        } else {
+          gRef.speed = 0;
+          gRef.rotY = Math.atan2(ballX - gRef.x, ballZ - gRef.z);
+          gRef.anim = 'idle';
+        }
 
         for (let i = 0; i < players.length && i < netPlayers.length; i++) {
           const np = netPlayers[i];
@@ -2272,6 +2295,10 @@ export const MatchEngine: React.FC = () => {
         cameraFocusRef.current.targetPlayerZ = myCtrl.z;
         cameraFocusRef.current.targetPlayerRotY = myCtrl.rotY;
         cameraFocusRef.current.matchPhase = snap.phase;
+        cameraFocusRef.current.setPieceType = snap.setPiece;
+        cameraFocusRef.current.scorerX = ballX;
+        cameraFocusRef.current.scorerZ = ballZ;
+        cameraFocusRef.current.celebStyle = snap.phase === 'goal-celebration' ? 'siu' : undefined;
         cameraFocusRef.current.cameraMode = store.cameraMode;
         cameraFocusRef.current.userAttackDir = -1;
 
@@ -3617,6 +3644,45 @@ export const MatchEngine: React.FC = () => {
         arrangeForKickoff('away');
         return;
       } else {
+        // Check Tie-Breaker (Extra Time / Penalty Shootout) when tied at fulltime!
+        const tb = store.matchConfig.tieBreaker ?? 'none';
+        const isDraw = store.homeScore === store.awayScore;
+        if (isDraw && tb === 'extra-time-penalties' && !extraTimePlayedRef.current) {
+          extraTimePlayedRef.current = true;
+          // Brisk Extra Time (35% of halfDurationSec, min 35s)
+          const etDuration = Math.max(35, Math.round(store.matchConfig.halfDurationSec * 0.35));
+          localElapsedRef.current = Math.max(0, store.matchConfig.halfDurationSec - etDuration);
+          for (const pl of players) {
+            if (!pl.sentOff) pl.stamina = Math.min(100, pl.stamina + 18);
+          }
+          arrangeForKickoff('home');
+          store.setSetPiece('kickoff', 'home', [0, 0]);
+          store.setMatchPhase('set-piece');
+          store.setBanner('⚡ 연장전 돌입! (EXTRA TIME)', '동점 승부! 연장전에서 결승골을 노리세요!');
+          footballAudio.playWhistle('long');
+          if (isOnlineHost) multiplayerClient.sendMatchEvent({ kind: 'whistle', sound: 'long' });
+          return;
+        }
+        if (isDraw && (tb === 'penalties' || tb === 'extra-time-penalties')) {
+          footballAudio.playWhistle('long');
+          if (isOnlineHost) {
+            multiplayerClient.sendMatchEvent({ kind: 'whistle', sound: 'long' });
+            // Live Sudden-Death Penalty Kick on pitch so Host & Guest stay synced in 3D!
+            const pkSpot: [number, number] = [HALF_LENGTH - PENALTY_SPOT_DIST, 0];
+            store.setSetPiece('penalty', 'home', pkSpot);
+            store.setMatchPhase('set-piece');
+            store.setBanner('🎯 승부차기 결승 PK!', '동점 승부 — 페널티킥으로 승자를 가립니다!');
+            setPieceTimerRef.current = 10.0;
+            setPieceTriggerRef.current = 'none';
+            setPieceWallPlacedRef.current = false;
+            setPieceAimRef.current = [1, 0];
+            resetBallAt(pkSpot[0], BALL_RADIUS + 0.05, pkSpot[1]);
+            return;
+          }
+          // Single-player: launch dedicated 3D Penalty Shootout mode!
+          store.setScreen('penalty-shootout');
+          return;
+        }
         footballAudio.playWhistle('fulltime');
         if (isOnlineHost) multiplayerClient.sendMatchEvent({ kind: 'whistle', sound: 'long' });
         store.finishMatch();
