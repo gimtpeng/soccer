@@ -420,8 +420,14 @@ interface GameStoreState {
 
   // Account Auth & Per-User Save Restoration
   currentUser: AccountSession | null;
-  loginUser: (username: string, isGuest: boolean, cloudData?: Record<string, unknown> | null) => void;
+  loginUser: (
+    username: string,
+    isGuest: boolean,
+    cloudData?: Record<string, unknown> | null,
+    isAdmin?: boolean
+  ) => void;
   logoutUser: () => void;
+  adminGrantCoins: (amount: number) => void;
 
   // Career Saves
   playerCareer: PlayerCareerSave | null;
@@ -684,11 +690,11 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   varReview: null,
 
   currentUser: null,
-  loginUser: (username, isGuest, cloudData) => {
-    setActiveAccountSession({ username, isGuest });
+  loginUser: (username, isGuest, cloudData, isAdmin = false) => {
+    setActiveAccountSession({ username, isGuest, isAdmin });
     if (isGuest) {
       set({
-        currentUser: { username, isGuest: true },
+        currentUser: { username, isGuest: true, isAdmin: false },
         screen: 'home',
         playerCareer: null,
         managerCareer: null,
@@ -723,7 +729,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     }
 
     set({
-      currentUser: { username, isGuest: false },
+      currentUser: { username, isGuest: false, isAdmin },
       screen: 'home',
       playerCareer: pick<PlayerCareerSave | null>(PLAYER_CAREER_KEY, null),
       managerCareer: pick<ManagerCareerSave | null>(MANAGER_CAREER_KEY, null),
@@ -757,6 +763,14 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       dailyMissions: createDefaultMissions(),
       h2hRecords: {},
       onlineRecord: defaultOnlineRecord(),
+    });
+  },
+  adminGrantCoins: (amount) => {
+    set((s) => {
+      if (!s.currentUser?.isAdmin) return s;
+      const next = Math.max(0, s.fcCoins + amount);
+      saveJSON(FC_COINS_KEY, next);
+      return { fcCoins: next };
     });
   },
 

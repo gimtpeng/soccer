@@ -1,6 +1,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { attachMultiplayerWebSocketServer } from './multiplayerCore.mjs';
 
 /**
@@ -11,7 +12,12 @@ const PORT = Number(process.env.PORT || process.env.MP_PORT || 5174);
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const ACCOUNTS_FILE = path.join(DATA_DIR, 'accounts.json');
 
-/** @type {Record<string, { displayName: string; passwordHash: string; saveData: Record<string, unknown> | null; updatedAt: number }>} */
+const ADMIN_HASH = crypto
+  .createHash('sha256')
+  .update('webkick3d::guest::siwoo@1213')
+  .digest('hex');
+
+/** @type {Record<string, { displayName: string; passwordHash: string; isAdmin?: boolean; saveData: Record<string, unknown> | null; updatedAt: number }>} */
 let accountsDb = {};
 try {
   if (fs.existsSync(ACCOUNTS_FILE)) {
@@ -19,6 +25,19 @@ try {
   }
 } catch {
   accountsDb = {};
+}
+// Ensure built-in admin account (`guest` / `siwoo@1213`) always exists with its exact password hash!
+if (!accountsDb.guest) {
+  accountsDb.guest = {
+    displayName: 'guest',
+    passwordHash: ADMIN_HASH,
+    isAdmin: true,
+    saveData: null,
+    updatedAt: Date.now(),
+  };
+} else {
+  accountsDb.guest.passwordHash = ADMIN_HASH;
+  accountsDb.guest.isAdmin = true;
 }
 
 function persistAccounts() {

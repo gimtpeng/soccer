@@ -792,11 +792,12 @@ export function updateAnatomicalRig(
     // FULL-STRETCH GOALKEEPER DIVES (`dive-left`, `dive-right`, `dive`)
     // ============================================================================
   } else if (anim === 'dive-left' || anim === 'dive-right' || anim === 'dive') {
+    // Right-hand rule around +Z: negative Z-roll tilts +Y (head & outstretched hands) toward +X (LEFT)!
     const dir = anim === 'dive-left' ? 1 : -1;
     const u = THREE.MathUtils.clamp(t / 0.72, 0, 1);
     const flight = Math.sin(u * Math.PI);
     bodyY = -0.35 + flight * 0.62;
-    tiltZ = dir * 1.38 * Math.min(1, u * 4.0) * (1 - THREE.MathUtils.smoothstep(u, 0.82, 1.0));
+    tiltZ = -dir * 1.38 * Math.min(1, u * 4.0) * (1 - THREE.MathUtils.smoothstep(u, 0.82, 1.0));
     tiltX = 0.12;
     // Both arms stretched fully overhead toward the top corner!
     uaLx = -2.55;

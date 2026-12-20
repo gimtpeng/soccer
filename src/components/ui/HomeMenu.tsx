@@ -43,10 +43,14 @@ export const HomeMenu: React.FC = () => {
     claimDailyMission,
     refreshDailyMissions,
     startMatch,
+    currentUser,
+    logoutUser,
+    adminGrantCoins,
   } = useGameStore();
 
   const [showEncyclopedia, setShowEncyclopedia] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [showAdminPanel, setShowAdminPanel] = useState(false);
   const [sfxVol, setSfxVol] = useState(() => Math.round(footballAudio.masterVolume * 100));
   const [voiceEnabled, setVoiceEnabled] = useState(() => broadcastCommentary.voiceEnabled);
   const [voiceVol, setVoiceVol] = useState(() => Math.round(broadcastCommentary.voiceVolume * 100));
@@ -245,13 +249,28 @@ export const HomeMenu: React.FC = () => {
 
         {/* Account Badge + Real / Virtual Name Flag Toggle + Superstar & 40-Trait Encyclopedia Button */}
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-2 rounded-full border border-emerald-400/40 bg-emerald-500/15 px-3.5 py-1.5 text-xs font-black text-emerald-200">
+          <div
+            className={`flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-black ${
+              currentUser?.isAdmin
+                ? 'border-amber-400/70 bg-amber-500/20 text-amber-200'
+                : 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200'
+            }`}
+          >
             <span>
-              👤 {useGameStore.getState().currentUser?.username ?? '게스트'}
-              {useGameStore.getState().currentUser?.isGuest ? ' (미저장)' : ''}
+              {currentUser?.isAdmin ? '👑 관리자 (' : '👤 '}
+              {currentUser?.username ?? '체험유저'}
+              {currentUser?.isAdmin ? ')' : currentUser?.isGuest ? ' (미저장)' : ''}
             </span>
+            {currentUser?.isAdmin && (
+              <button
+                onClick={() => setShowAdminPanel((v) => !v)}
+                className="rounded-full bg-amber-400 px-2 py-0.5 text-[10px] font-black text-slate-950 transition hover:bg-amber-300"
+              >
+                관리자 패널
+              </button>
+            )}
             <button
-              onClick={() => useGameStore.getState().logoutUser()}
+              onClick={() => logoutUser()}
               className="rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-black text-white transition hover:bg-rose-500"
             >
               로그아웃
@@ -299,6 +318,46 @@ export const HomeMenu: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {/* Admin Control Panel (Visible only for Admin account: guest) */}
+      {showAdminPanel && currentUser?.isAdmin && (
+        <div className="mx-auto mt-4 w-full max-w-6xl rounded-2xl border border-amber-400/60 bg-[#141007]/95 p-4 shadow-2xl backdrop-blur">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="text-sm font-black text-amber-300">👑 관리자 전용 컨트롤 패널 (계정: guest)</div>
+              <div className="text-[11px] font-medium text-amber-100/80">
+                현재 보유 코인: <span className="font-black text-white">{fcCoins.toLocaleString()} BP</span>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <button
+                onClick={() => adminGrantCoins(1_000_000)}
+                className="rounded-xl bg-amber-400 px-3 py-1.5 font-black text-slate-950 transition hover:bg-amber-300"
+              >
+                +100만 BP 지급
+              </button>
+              <button
+                onClick={() => adminGrantCoins(10_000_000)}
+                className="rounded-xl bg-emerald-400 px-3 py-1.5 font-black text-slate-950 transition hover:bg-emerald-300"
+              >
+                +1,000만 BP 지급
+              </button>
+              <button
+                onClick={() => refreshDailyMissions()}
+                className="rounded-xl border border-sky-400/50 bg-sky-500/20 px-3 py-1.5 font-black text-sky-200 transition hover:bg-sky-500/35"
+              >
+                일일 미션 초기화
+              </button>
+              <button
+                onClick={() => setShowAdminPanel(false)}
+                className="rounded-xl bg-white/10 px-3 py-1.5 font-bold text-slate-200 hover:bg-white/20"
+              >
+                닫기
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Quick Audio & Korean Broadcast Voice Settings Drawer */}
       {showSettings && (

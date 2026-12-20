@@ -3419,7 +3419,7 @@ export const MatchEngine: React.FC = () => {
             : holdingC
             ? 5.2
             : 7.4;
-        const spinY = holdingZ ? (sz >= 0 ? -3.4 : 3.4) : spType === 'corner' ? (sz >= 0 ? -2.2 : 2.2) : 0;
+        const spinY = holdingZ ? (sz >= 0 ? -2.2 : 2.2) : spType === 'corner' ? (sz >= 0 ? -1.4 : 1.4) : 0;
 
         stadiumFx.setPieceArcVisible = true;
         stadiumFx.setPieceArcOriginX = sx;
@@ -3531,7 +3531,7 @@ export const MatchEngine: React.FC = () => {
             noOffside: true,
           });
         } else {
-          // Direct Free Kick: Z+D Curled Wall-Clearer / C+D Power Knuckleball / D Direct Shot / S Pass / A Cross!
+          // Direct Free Kick: Launch ball along the EXACT 3D preview arc trajectory!
           const fkAct: Exclude<KickActionType, 'none'> =
             triggered === 'power-shot'
               ? 'power-shot'
@@ -3544,12 +3544,46 @@ export const MatchEngine: React.FC = () => {
               : triggered === 'pass'
               ? 'pass'
               : 'finesse';
-          performKick(taker, fkAct, fkAct === 'pass' ? 0.55 : 0.78, adx, adz, {
-            fromSetPiece: true,
-            fromFreeKick: fkAct !== 'pass' && fkAct !== 'lob',
-            spawnAtSpot: [sx, sz],
-            noOffside,
-          });
+          if (isUserSetPiece && fkAct !== 'pass' && fkAct !== 'lob') {
+            // Apply exact preview velocity & spin directly so the ball follows the previewed arc 100%!
+            const exactVx = stadiumFx.setPieceArcVelX;
+            const exactVy = stadiumFx.setPieceArcVelY;
+            const exactVz = stadiumFx.setPieceArcVelZ;
+            const exactCurveY = stadiumFx.setPieceArcSpinY;
+            carrierIdRef.current = null;
+            passTargetRef.current = null;
+            lastTouchPlayerRef.current = taker;
+            lastTouchTeamRef.current = taker.team;
+            body.setTranslation({ x: sx, y: 0.22, z: sz }, true);
+            body.setLinvel({ x: exactVx, y: exactVy, z: exactVz }, true);
+            body.setAngvel({ x: exactVz * 0.4, y: exactCurveY * 5.0, z: -exactVx * 0.4 }, true);
+            ballSpinRef.current = { curveY: exactCurveY, dipY: 0 };
+            powerTrailRef.current = {
+              timer: 1.15,
+              kind: fkAct === 'power-shot' ? 'power' : 'finesse',
+            };
+            kickLockoutRef.current = 0.28;
+            taker.anim = 'kick';
+            taker.animTimer = 0.42;
+            taker.rotY = Math.atan2(exactVx, exactVz);
+            footballAudio.playKick(fkAct === 'power-shot' ? 'power' : 'shoot');
+            const speedKmh = Math.round(Math.hypot(exactVx, exactVy, exactVz) * 3.6);
+            lastShotTelemetryRef.current = {
+              shooterName: getPlayerName(taker.data, store.useRealNames),
+              team: taker.team,
+              speedKmh,
+              xG: 0.24,
+              timed: 'none',
+              timer: 3.4,
+            };
+          } else {
+            performKick(taker, fkAct, fkAct === 'pass' ? 0.55 : 0.78, adx, adz, {
+              fromSetPiece: true,
+              fromFreeKick: fkAct !== 'pass' && fkAct !== 'lob',
+              spawnAtSpot: [sx, sz],
+              noOffside,
+            });
+          }
         }
 
         setPieceGraceTimerRef.current = 1.45;
@@ -4546,39 +4580,41 @@ export const MatchEngine: React.FC = () => {
             distBallToGoal < (is1v1Wall ? 11.5 : 9.2) &&
             Math.abs(bPos.z) < 10;
 
-          if (ballHeadingToGoal && Math.abs(bPos.x - ownGoalX) < 34) {
-            // Predictive Shot Tracking: immediately calculate ball's arrival Z at GK's X plane!
+          if (ballHeadingToGoal && Math.abs(bPos.x - ownGoalX) < 38) {
+            // 10ms Ultra-Fast Predictive Shot Tracking: calculate ball's arrival Z at GK's X plane instantaneously!
             const timeToLine = Math.max(
-              0.04,
-              Math.min(1.4, Math.abs(p.x - bPos.x) / Math.max(4, Math.abs(bVel.x)))
+              0.01,
+              Math.min(1.6, Math.abs(p.x - bPos.x) / Math.max(4, Math.abs(bVel.x)))
             );
             const predZ = THREE.MathUtils.clamp(
               bPos.z + bVel.z * timeToLine,
-              -GOAL_HALF_WIDTH + 0.2,
-              GOAL_HALF_WIDTH - 0.2
+              -GOAL_HALF_WIDTH + 0.15,
+              GOAL_HALF_WIDTH - 0.15
             );
             targetX = gkHomeX;
             targetZ = predZ;
             aiWantSprint = true;
 
-            // Physical Dive Trigger: when shot is arriving soon and offset laterally, launch real 3D dive!
-            const diveTriggerTime = isReflexCat || isPkStopper ? 0.72 : 0.58;
+            // Instant 10ms Physical Dive Trigger: launch high-speed physical dive immediately when shot comes in!
             const lateralDelta = predZ - p.z;
             if (
               !carrierIdRef.current &&
-              timeToLine <= diveTriggerTime &&
-              Math.abs(lateralDelta) > 0.65 &&
+              timeToLine <= 1.25 &&
+              Math.abs(lateralDelta) > 0.45 &&
               p.anim !== 'dive-left' &&
               p.anim !== 'dive-right'
             ) {
               const diveRight = lateralDelta * (p.team === 'home' ? 1 : -1) >= 0;
               p.anim = diveRight ? 'dive-right' : 'dive-left';
-              p.animTimer = 0.78;
-              const diveSpeed =
-                (7.4 + diffProfile.gkReflex * 2.2) *
-                (isReflexCat ? 1.14 : 1.0) *
+              p.animTimer = 0.72;
+              // Blazing 10ms-reaction physical dive velocity so GK reaches anything except dead corners / open goal!
+              const neededSpeed = Math.abs(lateralDelta) / Math.max(0.14, timeToLine);
+              const maxDiveSpeed =
+                (14.5 + diffProfile.gkReflex * 2.5) *
+                (isReflexCat ? 1.15 : 1.0) *
                 (isFarReach ? 1.12 : 1.0) *
                 (isSpiderGk ? 1.08 : 1.0);
+              const diveSpeed = Math.min(maxDiveSpeed, Math.max(11.0, neededSpeed * 1.05));
               p.vz = Math.sign(lateralDelta) * diveSpeed;
               p.vx = 0;
             }

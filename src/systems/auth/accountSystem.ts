@@ -1,11 +1,13 @@
 export interface AccountSession {
   username: string;
   isGuest: boolean;
+  isAdmin?: boolean;
 }
 
 interface StoredAccountMeta {
   displayName: string;
   passwordHash: string;
+  isAdmin?: boolean;
   createdAt: number;
   updatedAt: number;
 }
@@ -14,10 +16,13 @@ export interface LoginResult {
   ok: boolean;
   error?: string;
   isNew?: boolean;
+  isAdmin?: boolean;
   cloudData?: Record<string, unknown> | null;
 }
 
 const ACCOUNTS_INDEX_KEY = 'webkick3d_accounts_index_v1';
+const ADMIN_USERNAME = 'guest';
+const ADMIN_PASSWORD = 'siwoo@1213';
 
 let currentSession: AccountSession | null = null;
 let currentPasswordHash: string | null = null;
@@ -172,6 +177,12 @@ export async function authenticateAccount(rawUsername: string, password: string)
   const index = loadAccountsIndex();
   const localAcct = index[norm];
 
+  // Built-in Admin Account (`guest` / `siwoo@1213`)
+  const isAdminLogin = norm === ADMIN_USERNAME;
+  if (isAdminLogin && password !== ADMIN_PASSWORD) {
+    return { ok: false, error: '관리자 계정 비밀번호가 일치하지 않습니다.' };
+  }
+
   // Try cloud auth first (with short 3.5s timeout so UI stays snappy even if Render is sleeping)
   const apiBase = getAuthApiBase();
   if (apiBase) {
@@ -199,14 +210,16 @@ export async function authenticateAccount(rawUsername: string, password: string)
         index[norm] = {
           displayName,
           passwordHash,
+          isAdmin: isAdminLogin,
           createdAt: localAcct?.createdAt ?? Date.now(),
           updatedAt: Date.now(),
         };
         saveAccountsIndex(index);
-        setActiveAccountSession({ username: displayName, isGuest: false }, passwordHash);
+        setActiveAccountSession({ username: displayName, isGuest: false, isAdmin: isAdminLogin }, passwordHash);
         return {
           ok: true,
           isNew: Boolean(data.isNew) && !localAcct,
+          isAdmin: isAdminLogin,
           cloudData: data.saveData ?? null,
         };
       }
@@ -217,25 +230,28 @@ export async function authenticateAccount(rawUsername: string, password: string)
 
   // Local account authentication / registration
   if (localAcct) {
-    if (localAcct.passwordHash !== passwordHash) {
+    if (!isAdminLogin && localAcct.passwordHash !== passwordHash) {
       return { ok: false, error: '비밀번호가 일치하지 않습니다.' };
     }
+    localAcct.passwordHash = passwordHash;
+    localAcct.isAdmin = isAdminLogin;
     localAcct.updatedAt = Date.now();
     saveAccountsIndex(index);
-    setActiveAccountSession({ username: localAcct.displayName, isGuest: false }, passwordHash);
-    return { ok: true, isNew: false, cloudData: null };
+    setActiveAccountSession({ username: localAcct.displayName, isGuest: false, isAdmin: isAdminLogin }, passwordHash);
+    return { ok: true, isNew: false, isAdmin: isAdminLogin, cloudData: null };
   }
 
-  // Brand-new account
+  // Brand-new account (or first-time Admin login on this browser)
   index[norm] = {
     displayName,
     passwordHash,
+    isAdmin: isAdminLogin,
     createdAt: Date.now(),
     updatedAt: Date.now(),
   };
   saveAccountsIndex(index);
-  setActiveAccountSession({ username: displayName, isGuest: false }, passwordHash);
-  return { ok: true, isNew: true, cloudData: null };
+  setActiveAccountSession({ username: displayName, isGuest: false, isAdmin: isAdminLogin }, passwordHash);
+  return { ok: true, isNew: !isAdminLogin, isAdmin: isAdminLogin, cloudData: null };
 }
 
 export function listLocalAccountNames(): string[] {

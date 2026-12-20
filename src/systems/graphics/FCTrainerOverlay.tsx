@@ -117,13 +117,13 @@ export const FCTrainerOverlay: React.FC = () => {
         landingMatRef.current.color.copy(_arcCol);
 
         let px = stadiumFx.setPieceArcOriginX;
-        let py = 0.24;
+        let py = 0.22;
         let pz = stadiumFx.setPieceArcOriginZ;
         let vx = stadiumFx.setPieceArcVelX;
         let vy = stadiumFx.setPieceArcVelY;
         let vz = stadiumFx.setPieceArcVelZ;
-        const spinY = stadiumFx.setPieceArcSpinY;
-        const stepDt = 0.075;
+        const curveY = stadiumFx.setPieceArcSpinY;
+        const stepDt = 0.06;
         let landX = px;
         let landZ = pz;
         let landed = false;
@@ -133,12 +133,19 @@ export const FCTrainerOverlay: React.FC = () => {
 
         for (let i = 0; i < ARC_DOT_COUNT; i++) {
           const tStep = i === 0 ? stepDt * (0.45 + flowPhase * 0.55) : stepDt;
-          // Magnus lateral acceleration perpendicular to horizontal velocity!
-          const ax = -vz * spinY * 0.14;
-          const az = vx * spinY * 0.14;
-          vx = (vx + ax * tStep) * (1 - 0.12 * tStep);
-          vz = (vz + az * tStep) * (1 - 0.12 * tStep);
-          vy -= 9.81 * tStep;
+          // Exact same Magnus acceleration + Rapier linearDamping (0.38) as live ballPhysics.ts!
+          const hSpd = Math.hypot(vx, vz);
+          if (hSpd >= 1.5) {
+            const speedScale = Math.min(1.25, hSpd / 22);
+            const ax = (vz / hSpd) * curveY * speedScale;
+            const az = (-vx / hSpd) * curveY * speedScale;
+            vx += ax * tStep;
+            vz += az * tStep;
+          }
+          const damp = Math.max(0, 1 - 0.38 * tStep);
+          vx *= damp;
+          vz *= damp;
+          vy = (vy - 9.81 * tStep) * damp;
 
           px += vx * tStep;
           py += vy * tStep;

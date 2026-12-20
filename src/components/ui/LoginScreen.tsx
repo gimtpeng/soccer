@@ -28,7 +28,7 @@ export const LoginScreen: React.FC = () => {
         return;
       }
       const cleanName = username.trim();
-      loginUser(cleanName, false, res.cloudData ?? null);
+      loginUser(cleanName, false, res.cloudData ?? null, Boolean(res.isAdmin));
       multiplayerClient.updateProfile(cleanName, 'real-madrid');
     } finally {
       setLoading(false);
@@ -36,8 +36,8 @@ export const LoginScreen: React.FC = () => {
   };
 
   const handleGuestStart = () => {
-    setActiveAccountSession({ username: '게스트', isGuest: true }, null);
-    loginUser('게스트', true, null);
+    setActiveAccountSession({ username: '체험유저', isGuest: true, isAdmin: false }, null);
+    loginUser('체험유저', true, null, false);
   };
 
   return (
