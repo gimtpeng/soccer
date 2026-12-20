@@ -48,13 +48,13 @@ const PACKS: PackOption[] = [
   },
   {
     id: 'icon',
-    name: 'ICON / TOTY 87+ 궁극팩',
-    subtitle: 'OVR 87+ 월드클래스 에이스 확정 워크아웃!',
+    name: '👑 ICON / TOTY 90+ 레전드팩',
+    subtitle: '펠레·호나우두·지단·박지성·차범근 등 아이콘 레전드 대거 포함!',
     cost: 120000,
-    minOvr: 87,
+    minOvr: 90,
     gradient: 'from-amber-400 via-yellow-600 to-amber-950',
     border: 'border-amber-300',
-    badge: 'WALKOUT 100%',
+    badge: 'ICON WALKOUT',
   },
 ];
 

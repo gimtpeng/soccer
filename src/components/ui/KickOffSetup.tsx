@@ -3,10 +3,11 @@ import { ArrowLeft, Play, Sun, Moon, Sunset, CloudRain, Droplets, Snowflake, Shi
 import { useGameStore } from '../../store/gameStore';
 import { LEAGUES, LEAGUE_MAP, getClubById, getClubName, getLeagueName, getPlayerName } from '../../data/leagues';
 import { NATIONAL_CLUBS, NATIONAL_FLAG_MAP } from '../../data/nationalTeams';
+import { ICON_CLUBS } from '../../data/icons';
 import { getDerbyMatch } from '../../data/rivalries';
 import { DifficultyId, FormationId, LeagueId, TieBreakerMode, TimeOfDay, WeatherCondition } from '../../types/game';
 
-type KickOffLeagueTab = LeagueId | 'national';
+type KickOffLeagueTab = LeagueId | 'national' | 'icons';
 import { DIFFICULTY_PROFILES } from '../../systems/ai/formations';
 import { PlayerPortrait } from './PlayerPortrait';
 import { FCPlayerCard } from './FCPlayerCard';
@@ -32,7 +33,7 @@ export const KickOffSetup: React.FC = () => {
   const awayClub = getClubById(awayClubId);
 
   const getClubsForTab = (lg: KickOffLeagueTab) =>
-    lg === 'national' ? NATIONAL_CLUBS : LEAGUE_MAP[lg].clubs;
+    lg === 'icons' ? ICON_CLUBS : lg === 'national' ? NATIONAL_CLUBS : LEAGUE_MAP[lg].clubs;
 
   const handleHomeLeague = (lg: KickOffLeagueTab) => {
     setHomeLeague(lg);
@@ -134,6 +135,16 @@ export const KickOffSetup: React.FC = () => {
             }`}
           >
             🌍 국가대표
+          </button>
+          <button
+            onClick={() => setLeague('icons')}
+            className={`rounded-lg px-2.5 py-1 text-xs font-black transition ${
+              leagueId === 'icons'
+                ? 'bg-gradient-to-r from-amber-300 to-yellow-500 text-slate-950 shadow-md'
+                : 'border border-amber-400/40 bg-amber-500/15 text-amber-300 hover:bg-amber-400/25'
+            }`}
+          >
+            👑 아이콘
           </button>
         </div>
 

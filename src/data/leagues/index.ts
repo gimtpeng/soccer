@@ -5,6 +5,7 @@ import bundesliga from './bundesliga.json';
 import seriea from './seriea.json';
 import ligue1 from './ligue1.json';
 import { NATIONAL_CLUBS } from '../nationalTeams';
+import { ICON_CLUBS } from '../icons';
 import type { ClubData, LeagueData, LeagueId, PlayerData } from '../../types/game';
 
 export const LEAGUES: LeagueData[] = [
@@ -28,7 +29,7 @@ export const LEAGUE_MAP: Record<LeagueId, LeagueData> = {
 export const ALL_CLUBS: ClubData[] = LEAGUES.flatMap((l) => l.clubs);
 
 export const CLUB_MAP: Record<string, ClubData> = Object.fromEntries(
-  [...ALL_CLUBS, ...NATIONAL_CLUBS].map((c) => [c.id, c])
+  [...ALL_CLUBS, ...NATIONAL_CLUBS, ...ICON_CLUBS].map((c) => [c.id, c])
 );
 
 const CUSTOM_CLUB_STORAGE_KEY = 'webkick3d_custom_club_v1';
@@ -82,7 +83,7 @@ export function getPlayerName(player: PlayerData, useRealNames: boolean): string
 
 export function getAllPlayersWithClub(): Array<{ player: PlayerData; club: ClubData }> {
   const result: Array<{ player: PlayerData; club: ClubData }> = [];
-  for (const club of ALL_CLUBS) {
+  for (const club of [...ICON_CLUBS, ...ALL_CLUBS]) {
     for (const player of club.roster) {
       result.push({ player, club });
     }

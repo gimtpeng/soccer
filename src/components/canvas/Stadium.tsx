@@ -1700,57 +1700,62 @@ export const Stadium: React.FC<StadiumProps> = ({
               />
             </mesh>
           </group>
-          {/* Upper Tier (4 steep European decks) */}
-          {[0, 1, 2, 3].map((tier) => (
-            <mesh
-              key={`ut-${tier}`}
-              position={[0, 8.2 + tier * 1.4, side * (51.0 + tier * 2.0)]}
-              receiveShadow
-            >
-              <boxGeometry args={[122, 1.4, 2.05]} />
-              <meshStandardMaterial map={concreteHome} roughness={0.86} />
-            </mesh>
-          ))}
-          {/* Exterior Structural Stadium Wall */}
-          <mesh position={[0, 9.2, side * 58.6]}>
-            <boxGeometry args={[126, 18.6, 1.2]} />
-            <meshStandardMaterial color="#0f172a" roughness={0.7} metalness={0.35} />
-          </mesh>
-          {/* Outer Opaque Acoustic Roof + Inner Translucent Polycarbonate Skylight Edge */}
-          <mesh position={[0, 18.2, side * 52.2]}>
-            <boxGeometry args={[128, 0.55, 15.2]} />
-            <meshStandardMaterial color="#0c1322" roughness={0.48} metalness={0.45} />
-          </mesh>
-          <mesh position={[0, 18.1, side * 41.9]}>
-            <boxGeometry args={[126, 0.2, 5.4]} />
-            <meshPhysicalMaterial
-              color="#e0f2fe"
-              roughness={0.2}
-              metalness={0.1}
-              transparent
-              opacity={0.42}
-            />
-          </mesh>
-          {/* White Structural Tubular Steel Roof Girders */}
-          {[-52, -35, -18, 0, 18, 35, 52].map((gx) => (
-            <mesh key={`truss-ns-${gx}`} position={[gx, 17.75, side * 49.4]}>
-              <boxGeometry args={[0.45, 0.65, 20.6]} />
-              <meshStandardMaterial color="#e2e8f0" metalness={0.62} roughness={0.32} />
-            </mesh>
-          ))}
-          <mesh position={[0, 17.85, side * 39.2]}>
-            <boxGeometry args={[126, 0.28, 0.42]} />
-            <meshStandardMaterial
-              color="#ffffff"
-              emissive={isNight ? '#e0f2fe' : isEvening ? '#fde68a' : '#cbd5e1'}
-              emissiveIntensity={isNight ? 2.2 : isEvening ? 1.3 : 0.25}
-            />
-          </mesh>
-          {/* Iconic Soaring White Steel Cathedral Roof Arch Truss */}
-          <mesh position={[0, 18.6, side * 49.6]} rotation={[0, 0, 0]}>
-            <torusGeometry args={[58, 0.55, 10, 40, Math.PI]} />
-            <meshStandardMaterial color="#f1f5f9" metalness={0.68} roughness={0.28} />
-          </mesh>
+          {/* Upper Tier + Roof Canopy + Cathedral Arch: render ONLY on North Stand (side < 0) so the South broadcast camera (+Z) NEVER gets blocked by roof/walls when viewing the bottom touchline! */}
+          {side < 0 && (
+            <>
+              {/* Upper Tier (4 steep European decks) */}
+              {[0, 1, 2, 3].map((tier) => (
+                <mesh
+                  key={`ut-${tier}`}
+                  position={[0, 8.2 + tier * 1.4, side * (51.0 + tier * 2.0)]}
+                  receiveShadow
+                >
+                  <boxGeometry args={[122, 1.4, 2.05]} />
+                  <meshStandardMaterial map={concreteHome} roughness={0.86} />
+                </mesh>
+              ))}
+              {/* Exterior Structural Stadium Wall */}
+              <mesh position={[0, 9.2, side * 58.6]}>
+                <boxGeometry args={[126, 18.6, 1.2]} />
+                <meshStandardMaterial color="#0f172a" roughness={0.7} metalness={0.35} />
+              </mesh>
+              {/* Outer Opaque Acoustic Roof + Inner Translucent Polycarbonate Skylight Edge */}
+              <mesh position={[0, 18.2, side * 52.2]}>
+                <boxGeometry args={[128, 0.55, 15.2]} />
+                <meshStandardMaterial color="#0c1322" roughness={0.48} metalness={0.45} />
+              </mesh>
+              <mesh position={[0, 18.1, side * 41.9]}>
+                <boxGeometry args={[126, 0.2, 5.4]} />
+                <meshPhysicalMaterial
+                  color="#e0f2fe"
+                  roughness={0.2}
+                  metalness={0.1}
+                  transparent
+                  opacity={0.42}
+                />
+              </mesh>
+              {/* White Structural Tubular Steel Roof Girders */}
+              {[-52, -35, -18, 0, 18, 35, 52].map((gx) => (
+                <mesh key={`truss-ns-${gx}`} position={[gx, 17.75, side * 49.4]}>
+                  <boxGeometry args={[0.45, 0.65, 20.6]} />
+                  <meshStandardMaterial color="#e2e8f0" metalness={0.62} roughness={0.32} />
+                </mesh>
+              ))}
+              <mesh position={[0, 17.85, side * 39.2]}>
+                <boxGeometry args={[126, 0.28, 0.42]} />
+                <meshStandardMaterial
+                  color="#ffffff"
+                  emissive={isNight ? '#e0f2fe' : isEvening ? '#fde68a' : '#cbd5e1'}
+                  emissiveIntensity={isNight ? 2.2 : isEvening ? 1.3 : 0.25}
+                />
+              </mesh>
+              {/* Iconic Soaring White Steel Cathedral Roof Arch Truss */}
+              <mesh position={[0, 18.6, side * 49.6]} rotation={[0, 0, 0]}>
+                <torusGeometry args={[58, 0.55, 10, 40, Math.PI]} />
+                <meshStandardMaterial color="#f1f5f9" metalness={0.68} roughness={0.28} />
+              </mesh>
+            </>
+          )}
         </group>
       ))}
 

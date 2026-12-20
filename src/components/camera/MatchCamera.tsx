@@ -198,15 +198,16 @@ export const MatchCamera: React.FC<MatchCameraProps> = ({ focusRef }) => {
     }
 
     // Side Broadcast Cameras: Tele (default), Co-Op Wide, Dynamic Close
+    // Cleared South Stand roof + tuned elevation keeps 100% of the bottom touchline visible at all times!
     const isKickoffCenter = f.matchPhase === 'set-piece' && Math.hypot(f.ballX, f.ballZ) < 0.75;
     const leadX = isKickoffCenter ? 0 : THREE.MathUtils.clamp(f.ballX + f.ballVx * 0.25, -42, 42);
-    const leadZ = isKickoffCenter ? 0 : THREE.MathUtils.clamp(f.ballZ * 0.42 + f.ballVz * 0.12, -14, 16);
+    const leadZ = isKickoffCenter ? 0 : THREE.MathUtils.clamp(f.ballZ * 0.45 + f.ballVz * 0.12, -13, 15);
     const inBoxTension = Math.max(0, (Math.abs(f.ballX) - 32) / 20);
     const zoomFactor =
       (isKickoffCenter ? 0.85 : 1) - stadiumFx.powerZoom * 0.19 - inBoxTension * 0.08;
 
-    const baseHeight = f.cameraMode === 'coop' ? 38.0 : f.cameraMode === 'dynamic' ? 16.0 : 27.5;
-    const baseDistZ = f.cameraMode === 'coop' ? 49.0 : f.cameraMode === 'dynamic' ? 23.5 : 38.5;
+    const baseHeight = f.cameraMode === 'coop' ? 37.5 : f.cameraMode === 'dynamic' ? 16.5 : 27.5;
+    const baseDistZ = f.cameraMode === 'coop' ? 46.0 : f.cameraMode === 'dynamic' ? 22.5 : 35.5;
     const trackScaleX = f.cameraMode === 'coop' ? 0.66 : f.cameraMode === 'dynamic' ? 0.96 : 0.86;
 
     desiredPos.current.set(

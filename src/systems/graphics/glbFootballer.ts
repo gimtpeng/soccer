@@ -592,6 +592,25 @@ const STAR_HAIR_MAP: Record<string, ProHairStyleId> = {
   'Toni Kroos': 'side-part',
   'Neymar': 'quiff-fade',
   'Robert Lewandowski': 'spiky-taper',
+  // ICON Legends Signature Hairstyles
+  'Pelé': 'buzz-fade',
+  'Ronaldo Nazário': 'buzz-fade',
+  'Diego Maradona': 'curly-top',
+  'Ronaldinho': 'long-flow',
+  'Ruud Gullit': 'long-flow',
+  'Paolo Maldini': 'long-flow',
+  'Andrea Pirlo': 'long-flow',
+  'Johan Cruyff': 'long-flow',
+  'David Beckham': 'swept-back',
+  'Zinedine Zidane': 'buzz-fade',
+  'Thierry Henry': 'buzz-fade',
+  'Roberto Carlos': 'buzz-fade',
+  '박지성': 'crop-fade',
+  '차범근': 'side-part',
+  '안정환': 'long-flow',
+  '홍명보': 'side-part',
+  'Lev Yashin': 'side-part',
+  'Gianluigi Buffon': 'swept-back',
 };
 
 const ALL_PRO_HAIR_STYLES: ProHairStyleId[] = [

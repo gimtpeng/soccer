@@ -288,6 +288,7 @@ export const MatchEngine: React.FC = () => {
   const selfFlickTimerRef = useRef(0);
   const lastScorerIdRef = useRef<string | null>(null);
   const replayModeRef = useRef(false);
+  const prevBallPosRef = useRef<[number, number, number]>([0, BALL_RADIUS, 0]);
   const replayBallPosRef = useRef<[number, number, number]>([0, BALL_RADIUS, 0]);
   const replayBufferRef = useRef<ReplayFrame[]>([]);
   const replayRecordAccumRef = useRef(0);
@@ -522,6 +523,7 @@ export const MatchEngine: React.FC = () => {
       ballBodyRef.current.setLinvel({ x: 0, y: 0, z: 0 }, true);
       ballBodyRef.current.setAngvel({ x: 0, y: 0, z: 0 }, true);
     }
+    prevBallPosRef.current = [x, y, z];
   };
 
   const arrangeForKickoff = (kickoffTeam: 'home' | 'away') => {
@@ -4623,9 +4625,9 @@ export const MatchEngine: React.FC = () => {
 
         if (p.rolePos === 'GK') {
           const ownGoalX = p.team === 'home' ? -HALF_LENGTH : HALF_LENGTH;
-          const gkHomeX = ownGoalX + attackDir * 1.95;
+          const gkHomeX = ownGoalX + attackDir * 1.75;
           const distBallToGoal = Math.hypot(bPos.x - ownGoalX, bPos.z);
-          const ballHeadingToGoal = p.team === 'home' ? bVel.x < -6.5 : bVel.x > 6.5;
+          const ballHeadingToGoal = p.team === 'home' ? bVel.x < -5.5 : bVel.x > 5.5;
 
           const isSpiderGk = hasTrait(p.traits, 'spider-gk');
           const isFarReach = hasTrait(p.traits, 'gk-far-reach');
@@ -4637,70 +4639,76 @@ export const MatchEngine: React.FC = () => {
           const isPkStopper = hasTrait(p.traits, 'gk-penalty-stopper');
           const isSweeper = hasTrait(p.traits, 'sweeper-keeper');
 
-          // 1. Pro Goalkeeper Positioning: exact goal-to-ball angle bisector + predictive shot interception!
+          // 1. Pro Goalkeeper Positioning: tight goalmouth coverage + instant 10ms shot-line tracking!
           const manualRush = p.team === activeUserTeam && gkChargeRef.current;
-          const looseBallInBox = !carrierIdRef.current && distBallToGoal < (isSweeper ? 14.5 : 10.5) && !ballHeadingToGoal;
+          const looseBallInBox = !carrierIdRef.current && distBallToGoal < (isSweeper ? 13.5 : 9.5) && !ballHeadingToGoal;
           const closeOneOnOne =
             !teamHasBall &&
             Boolean(carrierIdRef.current) &&
-            distBallToGoal < (is1v1Wall ? 11.5 : 9.2) &&
-            Math.abs(bPos.z) < 10;
+            distBallToGoal < (is1v1Wall ? 10.5 : 8.5) &&
+            Math.abs(bPos.z) < 9.5;
 
-          if (ballHeadingToGoal && Math.abs(bPos.x - ownGoalX) < 38) {
-            // 10ms Ultra-Fast Predictive Shot Tracking: calculate ball's arrival Z at GK's X plane instantaneously!
+          if (ballHeadingToGoal && Math.abs(bPos.x - ownGoalX) < 42) {
+            // Instant 10ms Predictive Shot Tracking: compute exact arrival Z at GK's X plane (including Magnus curl!)
             const timeToLine = Math.max(
               0.01,
               Math.min(1.6, Math.abs(p.x - bPos.x) / Math.max(4, Math.abs(bVel.x)))
             );
+            const hSpdNow = Math.hypot(bVel.x, bVel.z) || 1;
+            const curveAccZ = (-bVel.x / hSpdNow) * (ballSpinRef.current.curveY || 0) * Math.min(1.25, hSpdNow / 22);
             const predZ = THREE.MathUtils.clamp(
-              bPos.z + bVel.z * timeToLine,
-              -GOAL_HALF_WIDTH + 0.15,
-              GOAL_HALF_WIDTH - 0.15
+              bPos.z + bVel.z * timeToLine + 0.5 * curveAccZ * timeToLine * timeToLine,
+              -GOAL_HALF_WIDTH + 0.12,
+              GOAL_HALF_WIDTH - 0.12
             );
             targetX = gkHomeX;
             targetZ = predZ;
             aiWantSprint = true;
 
-            // Instant 10ms Physical Dive Trigger: launch high-speed physical dive immediately when shot comes in!
+            // Instant Physical Dive & Active Dive Correction toward predZ!
             const lateralDelta = predZ - p.z;
-            if (
-              !carrierIdRef.current &&
-              timeToLine <= 1.25 &&
-              Math.abs(lateralDelta) > 0.45 &&
-              p.anim !== 'dive-left' &&
-              p.anim !== 'dive-right'
-            ) {
+            if (!carrierIdRef.current && timeToLine <= 1.45 && Math.abs(lateralDelta) > 0.35) {
               const diveRight = lateralDelta * (p.team === 'home' ? 1 : -1) >= 0;
-              p.anim = diveRight ? 'dive-right' : 'dive-left';
-              p.animTimer = 0.72;
-              // Blazing 10ms-reaction physical dive velocity so GK reaches anything except dead corners / open goal!
-              const neededSpeed = Math.abs(lateralDelta) / Math.max(0.14, timeToLine);
+              const desiredDiveAnim: AnimationState = diveRight ? 'dive-right' : 'dive-left';
+              if (p.anim !== desiredDiveAnim) {
+                p.anim = desiredDiveAnim;
+                p.animTimer = 0.72;
+              }
               const maxDiveSpeed =
-                (14.5 + diffProfile.gkReflex * 2.5) *
+                (19.5 + diffProfile.gkReflex * 3.0) *
                 (isReflexCat ? 1.15 : 1.0) *
                 (isFarReach ? 1.12 : 1.0) *
-                (isSpiderGk ? 1.08 : 1.0);
-              const diveSpeed = Math.min(maxDiveSpeed, Math.max(11.0, neededSpeed * 1.05));
-              p.vz = Math.sign(lateralDelta) * diveSpeed;
-              p.vx = 0;
+                (isSpiderGk ? 1.08 : 1.0) *
+                (isPkStopper ? 1.08 : 1.0);
+              const neededSpeed = Math.abs(lateralDelta) / Math.max(0.08, timeToLine);
+              // Actively steer diving GK to meet predZ cleanly without overshooting!
+              p.vz = Math.sign(lateralDelta) * Math.min(maxDiveSpeed, Math.max(9.5, neededSpeed * 1.12));
+              p.vx = (gkHomeX - p.x) * 4.0;
             }
           } else if (manualRush || looseBallInBox) {
             targetX = bPos.x;
             targetZ = bPos.z;
             aiWantSprint = true;
           } else if (closeOneOnOne) {
-            // Controlled 1v1 Angle-Narrowing along the exact goal-to-ball bisector (never leaves goal wide open!)
-            const stepOut = Math.min(is1v1Wall ? 4.4 : 3.4, Math.max(1.8, (12 - distBallToGoal) * 0.42));
+            const stepOut = Math.min(is1v1Wall ? 3.2 : 2.5, Math.max(1.2, (10.5 - distBallToGoal) * 0.35));
             targetX = gkHomeX + attackDir * stepOut;
             const bisectorRatio = stepOut / Math.max(4.5, Math.abs(bPos.x - ownGoalX));
-            targetZ = THREE.MathUtils.clamp(bPos.z * Math.min(0.62, bisectorRatio + 0.18), -GOAL_HALF_WIDTH + 0.45, GOAL_HALF_WIDTH - 0.45);
+            targetZ = THREE.MathUtils.clamp(
+              bPos.z * Math.min(0.68, bisectorRatio + 0.24),
+              -GOAL_HALF_WIDTH + 0.38,
+              GOAL_HALF_WIDTH - 0.38
+            );
             aiWantSprint = true;
           } else {
-            // Optimal Goal-Center Bisector Coverage
-            const depthStep = Math.min(3.2, Math.max(0.4, (distBallToGoal - 16) * 0.06));
+            // Tight Goal-Center Bisector Coverage
+            const depthStep = Math.min(2.2, Math.max(0.2, (distBallToGoal - 18) * 0.04));
             targetX = gkHomeX + attackDir * depthStep;
-            const angleFactor = THREE.MathUtils.clamp(1.25 / Math.max(3.5, Math.abs(bPos.x - ownGoalX) * 0.12), 0.24, 0.54);
-            targetZ = THREE.MathUtils.clamp(bPos.z * angleFactor, -GOAL_HALF_WIDTH + 0.42, GOAL_HALF_WIDTH - 0.42);
+            const angleFactor = THREE.MathUtils.clamp(
+              1.35 / Math.max(3.5, Math.abs(bPos.x - ownGoalX) * 0.11),
+              0.28,
+              0.58
+            );
+            targetZ = THREE.MathUtils.clamp(bPos.z * angleFactor, -GOAL_HALF_WIDTH + 0.38, GOAL_HALF_WIDTH - 0.38);
           }
 
           // Cross Claimer: physically jump and claim high crosses ONLY when within true arm reach!
@@ -4712,7 +4720,7 @@ export const MatchEngine: React.FC = () => {
             bPos.y < 2.55 &&
             Math.abs(bPos.x - ownGoalX) < 8.5 &&
             Math.abs(bPos.z) < 7.5 &&
-            Math.hypot(p.x - bPos.x, p.z - bPos.z) < 1.35
+            Math.hypot(p.x - bPos.x, p.z - bPos.z) < 1.55
           ) {
             carrierIdRef.current = p.id;
             lastTouchPlayerRef.current = p;
@@ -4723,47 +4731,65 @@ export const MatchEngine: React.FC = () => {
             setSkillCallout(`🙌 [공중볼 지배자] ${getPlayerName(p.data, store.useRealNames)} 크로스 캐치!`);
           }
 
-          // 2. 100% PHYSICAL BODY / OUTSTRETCHED GLOVES CONTACT SAVE (ZERO RNG DICE ROLLS!)
-          // If the ball physically hits the GK's torso or diving outstretched hands -> SAVE!
-          // If it passes outside the GK's physical reach -> NO SAVE (it goes in)!
+          // 2. 100% CONTINUOUS SWEEP PHYSICAL BODY / GLOVES CONTACT SAVE (ZERO TUNNELING & ZERO RNG!)
+          // Checks exact continuous path from previous frame (prevBallPos) -> current (bPos) crossing GK plane!
           if (ballHeadingToGoal && !carrierIdRef.current && kickLockoutRef.current <= 0) {
             const ballSpd = Math.hypot(bVel.x, bVel.z);
-            // Depth tolerance scales slightly with single-frame ball travel so fast shots never tunnel through GK!
-            const xTolerance = Math.max(0.68, Math.abs(bVel.x) * dt * 1.15 + BALL_RADIUS);
-            const atGkPlane = Math.abs(bPos.x - p.x) <= xTolerance;
+            const [prevBx, prevBy, prevBz] = prevBallPosRef.current;
+            const segDx = bPos.x - prevBx;
 
-            if (atGkPlane) {
+            // Check if the ball swept across x = p.x this frame OR is currently inside the GK's X depth slab!
+            let crossedPlane = false;
+            let hitY = bPos.y;
+            let hitZ = bPos.z;
+            if (Math.abs(segDx) > 0.001) {
+              const tCross = (p.x - prevBx) / segDx;
+              if (tCross >= -0.25 && tCross <= 1.25) {
+                const tc = THREE.MathUtils.clamp(tCross, 0, 1);
+                hitY = prevBy + (bPos.y - prevBy) * tc;
+                hitZ = prevBz + (bPos.z - prevBz) * tc;
+                crossedPlane = true;
+              }
+            }
+            if (!crossedPlane && Math.abs(bPos.x - p.x) <= 0.85) {
+              crossedPlane = true;
+              hitY = bPos.y;
+              hitZ = bPos.z;
+            }
+
+            if (crossedPlane) {
               const isDiving = p.anim === 'dive-left' || p.anim === 'dive-right';
               let physicallyHit = false;
 
               if (isDiving) {
-                // Diving GK outstretched capsule: hip to fingertips along dive direction!
+                // Full-stretch diving GK capsule: hip/boots to outstretched fingertips (reaches crossbar 2.46m!)
                 const diveSignZ = (p.anim === 'dive-right' ? 1 : -1) * (p.team === 'home' ? 1 : -1);
                 const armReach =
-                  1.52 * (isFarReach ? 1.14 : 1.0) * (isSpiderGk ? 1.08 : 1.0);
-                const zStart = p.z - diveSignZ * 0.42;
+                  1.88 * (isFarReach ? 1.15 : 1.0) * (isSpiderGk ? 1.1 : 1.0) * (isReflexCat ? 1.06 : 1.0);
+                const zStart = p.z - diveSignZ * 0.55;
                 const zEnd = p.z + diveSignZ * armReach;
-                const minZ = Math.min(zStart, zEnd) - BALL_RADIUS - 0.12;
-                const maxZ = Math.max(zStart, zEnd) + BALL_RADIUS + 0.12;
-                const maxDiveY = 1.92 + (isFarReach ? 0.24 : 0) + (isSpiderGk ? 0.12 : 0);
+                const minZ = Math.min(zStart, zEnd) - BALL_RADIUS - 0.16;
+                const maxZ = Math.max(zStart, zEnd) + BALL_RADIUS + 0.16;
+                const maxDiveY = 2.46 + (isFarReach ? 0.18 : 0);
+                // Dead top-corner right against the stanchion can still squeeze past fingertips if out of reach!
                 physicallyHit =
-                  bPos.z >= minZ &&
-                  bPos.z <= maxZ &&
-                  bPos.y >= 0 &&
-                  bPos.y <= maxDiveY;
+                  hitZ >= minZ &&
+                  hitZ <= maxZ &&
+                  hitY >= -0.05 &&
+                  hitY <= maxDiveY;
               } else {
-                // Standing / running GK torso + arms + footwork hitbox!
+                // Standing / running GK torso + raised arms + footwork hitbox!
                 const standHalfW =
-                  (isFootwork && bPos.y < 0.72 ? 0.96 : is1v1Wall ? 0.84 : 0.72) + BALL_RADIUS;
-                const standMaxY = 2.12 + (isFarReach ? 0.16 : 0);
+                  (isFootwork && hitY < 0.85 ? 1.28 : is1v1Wall ? 1.15 : 1.02) + BALL_RADIUS;
+                const standMaxY = 2.42 + (isFarReach ? 0.15 : 0);
                 physicallyHit =
-                  Math.abs(bPos.z - p.z) <= standHalfW &&
-                  bPos.y >= 0 &&
-                  bPos.y <= standMaxY;
+                  Math.abs(hitZ - p.z) <= standHalfW &&
+                  hitY >= -0.05 &&
+                  hitY <= standMaxY;
               }
 
               if (physicallyHit) {
-                if (ballSpd < 22) {
+                if (ballSpd < 24) {
                   carrierIdRef.current = p.id;
                   lastTouchPlayerRef.current = p;
                   lastTouchTeamRef.current = p.team;
@@ -4772,13 +4798,17 @@ export const MatchEngine: React.FC = () => {
                     setSkillCallout('🧤 GK 볼 캐치! S 짧은 빌드업 · W 빠른 패스 · A 롱 킥!');
                   }
                 } else {
-                  // Physical deflection off gloves/body (Safe Deflector pushes cleanly wide!)
-                  const wideSide = bPos.z >= p.z ? 1 : -1;
+                  // Physical deflection cleanly outward away from goal!
+                  const wideSide = hitZ >= p.z ? 1 : -1;
+                  body.setTranslation(
+                    { x: p.x + attackDir * 0.55, y: Math.max(BALL_RADIUS + 0.1, hitY), z: hitZ },
+                    true
+                  );
                   body.setLinvel(
                     {
-                      x: attackDir * (isDeflector ? 10 + Math.random() * 4 : 7.5 + Math.random() * 4.5),
+                      x: attackDir * (isDeflector ? 11 + Math.random() * 4 : 8.5 + Math.random() * 4.5),
                       y: 3.0 + Math.random() * 1.8,
-                      z: wideSide * (isDeflector ? 11 + Math.random() * 4 : 6.5 + Math.random() * 4.5),
+                      z: wideSide * (isDeflector ? 12 + Math.random() * 4 : 7.5 + Math.random() * 4.5),
                     },
                     true
                   );
@@ -4793,12 +4823,12 @@ export const MatchEngine: React.FC = () => {
                 });
                 triggerManagerReaction(p.team === 'home' ? 'away' : 'home', 'head-clutch', 2.4);
                 stadiumFx.crowdExcitement = Math.min(1, stadiumFx.crowdExcitement + 0.35);
-                const saveBadge = isFootwork && bPos.y < 0.72
+                const saveBadge = isFootwork && hitY < 0.85
                   ? '🦵 발 선방 세이브!'
                   : isDiving
                   ? '🦅 다이빙 슈퍼 세이브!'
-                  : '🧤 GK 세이브!';
-                store.setBanner(saveBadge, `${getPlayerName(p.data, store.useRealNames)} 몸을 날린 선방!`);
+                  : '🧤 GK 슈퍼 세이브!';
+                store.setBanner(saveBadge, `${getPlayerName(p.data, store.useRealNames)} 완벽한 선방!`);
                 bannerClearTimerRef.current = 1.3;
                 if (replayBufferRef.current.length > 12) {
                   const minSave = Math.max(
@@ -5128,9 +5158,14 @@ export const MatchEngine: React.FC = () => {
           (p.anim === 'dive-left' || p.anim === 'dive-right') &&
           p.animTimer > 0
         ) {
-          // Physical lateral dive glide: keep facing shooter while lunging sideways across goalmouth!
+          // Physical lateral dive glide: keep facing shooter & don't overshoot targetZ!
           p.vx *= Math.max(0, 1 - dt * 6);
-          p.vz *= Math.max(0, 1 - dt * 2.2);
+          const remZ = targetZ - p.z;
+          if (Math.sign(remZ) === Math.sign(p.vz) && Math.abs(p.vz * dt) > Math.abs(remZ)) {
+            p.vz = remZ / Math.max(0.01, dt);
+          } else {
+            p.vz *= Math.max(0, 1 - dt * 1.4);
+          }
           p.rotY = p.team === 'home' ? Math.PI / 2 : -Math.PI / 2;
         } else if (dist > 0.35) {
           const nx = dx / dist;
@@ -5414,6 +5449,7 @@ export const MatchEngine: React.FC = () => {
     // 30Hz REPLAY RING BUFFER
     const curBallPos = body.translation();
     const curBallVel = body.linvel();
+    prevBallPosRef.current = [curBallPos.x, curBallPos.y, curBallPos.z];
     replayRecordAccumRef.current += dt;
     if (replayRecordAccumRef.current >= 1 / 30) {
       replayRecordAccumRef.current = 0;

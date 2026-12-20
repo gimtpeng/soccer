@@ -19,6 +19,7 @@ import {
 import { useGameStore } from '../../store/gameStore';
 import { ALL_CLUBS, getClubById, getClubName } from '../../data/leagues';
 import { NATIONAL_CLUBS, NATIONAL_FLAG_MAP } from '../../data/nationalTeams';
+import { ICON_CLUBS } from '../../data/icons';
 import { getDerbyMatch } from '../../data/rivalries';
 import { FormationId, TieBreakerMode, TimeOfDay, WeatherCondition } from '../../types/game';
 import {
@@ -74,6 +75,7 @@ export const OnlineMultiplayerMode: React.FC = () => {
 
   const topClubs = useMemo(
     () => [
+      ...ICON_CLUBS,
       ...[...ALL_CLUBS].sort((a, b) => b.rating - a.rating).slice(0, 48),
       ...NATIONAL_CLUBS,
     ],
