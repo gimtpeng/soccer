@@ -465,6 +465,456 @@ export function getBakedHeadLocalHairEntries(
   return map;
 }
 
+// ============================================================================
+// CUSTOM PROCEDURAL FOOTBALLER EYE TEXTURE (Replaces weird baked GLB eye photo!)
+// ============================================================================
+const eyeTexCache = new Map<string, THREE.CanvasTexture>();
+
+export function getProEyeTexture(irisColor = '#3b2414'): THREE.CanvasTexture {
+  const cached = eyeTexCache.get(irisColor);
+  if (cached) return cached;
+
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+
+  const cx = size * 0.5;
+  const cy = size * 0.5;
+
+  // 1. Natural soft off-white sclera with subtle outer orbital shading
+  const scleraGrad = ctx.createRadialGradient(cx, cy, size * 0.14, cx, cy, size * 0.52);
+  scleraGrad.addColorStop(0, '#fbfaf7');
+  scleraGrad.addColorStop(0.72, '#f0ece6');
+  scleraGrad.addColorStop(1, '#cfc3b8');
+  ctx.fillStyle = scleraGrad;
+  ctx.fillRect(0, 0, size, size);
+
+  // Subtle upper-eyelid shadow band across top of sclera
+  const lidGrad = ctx.createLinearGradient(0, 0, 0, size * 0.36);
+  lidGrad.addColorStop(0, 'rgba(35, 22, 16, 0.34)');
+  lidGrad.addColorStop(1, 'rgba(35, 22, 16, 0)');
+  ctx.fillStyle = lidGrad;
+  ctx.fillRect(0, 0, size, size * 0.36);
+
+  // 2. Crisp dark limbal ring & rich iris
+  const irisR = size * 0.21;
+  ctx.beginPath();
+  ctx.arc(cx, cy, irisR + 3, 0, Math.PI * 2);
+  ctx.fillStyle = '#120d0a';
+  ctx.fill();
+
+  const irisGrad = ctx.createRadialGradient(cx, cy, irisR * 0.32, cx, cy, irisR);
+  irisGrad.addColorStop(0, '#1c120b');
+  irisGrad.addColorStop(0.45, irisColor);
+  irisGrad.addColorStop(0.88, irisColor);
+  irisGrad.addColorStop(1, '#140e0a');
+  ctx.beginPath();
+  ctx.arc(cx, cy, irisR, 0, Math.PI * 2);
+  ctx.fillStyle = irisGrad;
+  ctx.fill();
+
+  // Radial organic iris fibers
+  ctx.save();
+  ctx.translate(cx, cy);
+  for (let i = 0; i < 48; i++) {
+    const a = (i / 48) * Math.PI * 2;
+    ctx.strokeStyle = i % 2 === 0 ? 'rgba(255,240,215,0.14)' : 'rgba(10,6,4,0.18)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a) * (irisR * 0.42), Math.sin(a) * (irisR * 0.42));
+    ctx.lineTo(Math.cos(a) * (irisR * 0.92), Math.sin(a) * (irisR * 0.92));
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // 3. Deep black pupil
+  ctx.beginPath();
+  ctx.arc(cx, cy, irisR * 0.45, 0, Math.PI * 2);
+  ctx.fillStyle = '#07080b';
+  ctx.fill();
+
+  // 4. Clean subtle natural corneal catchlight
+  ctx.beginPath();
+  ctx.arc(cx - irisR * 0.28, cy - irisR * 0.28, irisR * 0.17, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.88)';
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(cx + irisR * 0.24, cy + irisR * 0.22, irisR * 0.08, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
+  ctx.fill();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  eyeTexCache.set(irisColor, tex);
+  return tex;
+}
+
+// ============================================================================
+// SKULL-EXTRUDED SKINNED 3D FOOTBALLER HAIR (100% LOCKED TO EVERY PLAYER'S SKULL!)
+// Extruded directly from `player-01-body` scalp triangles & bound to the EXACT same
+// skeleton -> ZERO floating, ZERO bald players, 100% synced at all heights & animations!
+// ============================================================================
+export type ProHairStyleId =
+  | 'crop-fade'
+  | 'side-part'
+  | 'swept-back'
+  | 'quiff-fade'
+  | 'curly-top'
+  | 'spiky-taper'
+  | 'buzz-fade'
+  | 'long-flow';
+
+const STAR_HAIR_MAP: Record<string, ProHairStyleId> = {
+  '손흥민': 'side-part',
+  'Son Heung-min': 'side-part',
+  '이강인': 'crop-fade',
+  '김민재': 'spiky-taper',
+  '황희찬': 'crop-fade',
+  'Kylian Mbappé': 'buzz-fade',
+  'Erling Haaland': 'long-flow',
+  'Luka Modrić': 'long-flow',
+  'Antoine Griezmann': 'long-flow',
+  'Mohamed Salah': 'curly-top',
+  'Bukayo Saka': 'curly-top',
+  'Cole Palmer': 'crop-fade',
+  'Jude Bellingham': 'quiff-fade',
+  'Phil Foden': 'quiff-fade',
+  'Cristiano Ronaldo': 'swept-back',
+  'Jack Grealish': 'swept-back',
+  'Lionel Messi': 'crop-fade',
+  'Vinícius Júnior': 'curly-top',
+  'Lamine Yamal': 'curly-top',
+  'Harry Kane': 'side-part',
+  'Kevin De Bruyne': 'side-part',
+  'Toni Kroos': 'side-part',
+  'Neymar': 'quiff-fade',
+  'Robert Lewandowski': 'spiky-taper',
+};
+
+const ALL_PRO_HAIR_STYLES: ProHairStyleId[] = [
+  'crop-fade',
+  'side-part',
+  'swept-back',
+  'quiff-fade',
+  'curly-top',
+  'spiky-taper',
+  'buzz-fade',
+  'long-flow',
+];
+
+export function resolveProHairStyle(
+  playerName: string | undefined,
+  number: number,
+  heightCm: number,
+  isReferee: boolean
+): ProHairStyleId {
+  if (isReferee) return 'side-part';
+  if (playerName && STAR_HAIR_MAP[playerName]) return STAR_HAIR_MAP[playerName];
+  const hash = Math.abs(
+    (playerName ? playerName.split('').reduce((a, c) => a * 31 + c.charCodeAt(0), 7) : 0) +
+      number * 13 +
+      Math.round(heightCm) * 5
+  );
+  return ALL_PRO_HAIR_STYLES[hash % ALL_PRO_HAIR_STYLES.length];
+}
+
+let cachedHairStrandNormal: THREE.CanvasTexture | null = null;
+function getHairStrandNormalTexture(): THREE.CanvasTexture {
+  if (cachedHairStrandNormal) return cachedHairStrandNormal;
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const img = ctx.createImageData(size, size);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const idx = (y * size + x) * 4;
+      const strand = Math.sin(x * 0.65 + Math.sin(y * 0.08) * 3.0) * 0.5 + Math.sin(x * 1.45 + y * 0.04) * 0.3;
+      const nx = Math.max(-1, Math.min(1, strand * 0.65));
+      const ny = Math.sin(y * 0.25) * 0.15;
+      img.data[idx] = Math.round((nx * 0.5 + 0.5) * 255);
+      img.data[idx + 1] = Math.round((ny * 0.5 + 0.5) * 255);
+      img.data[idx + 2] = 245;
+      img.data[idx + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(3, 3);
+  cachedHairStrandNormal = tex;
+  return tex;
+}
+
+const skullHairGeoCache = new Map<string, THREE.BufferGeometry>();
+
+function buildSkullHairGeometry(
+  baseBodyGeo: THREE.BufferGeometry,
+  style: ProHairStyleId
+): THREE.BufferGeometry {
+  const cacheKey = `${baseBodyGeo.uuid}:${style}`;
+  const cached = skullHairGeoCache.get(cacheKey);
+  if (cached) return cached;
+
+  const posAttr = baseBodyGeo.attributes.position as THREE.BufferAttribute;
+  const normAttr = baseBodyGeo.attributes.normal as THREE.BufferAttribute;
+  const skinIdxAttr = baseBodyGeo.attributes.skinIndex as THREE.BufferAttribute;
+  const skinWgtAttr = baseBodyGeo.attributes.skinWeight as THREE.BufferAttribute;
+  const indexAttr = baseBodyGeo.index;
+  if (!indexAttr || !skinIdxAttr || !skinWgtAttr) {
+    return new THREE.BufferGeometry();
+  }
+
+  // 1. Collect all scalp triangles cleanly above eyebrows/forehead, ears, and down to the nape!
+  const scalpTriIndices: number[] = [];
+  const edgeCounts = new Map<string, { a: number; b: number; count: number }>();
+
+  const isScalpTri = (a: number, b: number, c: number): boolean => {
+    const cx = (posAttr.getX(a) + posAttr.getX(b) + posAttr.getX(c)) / 3;
+    const cy = (posAttr.getY(a) + posAttr.getY(b) + posAttr.getY(c)) / 3;
+    const cz = (posAttr.getZ(a) + posAttr.getZ(b) + posAttr.getZ(c)) / 3;
+    if (Math.abs(cx) > 0.115) return false;
+    // Strictly keep face/eyes/eyebrows/ears clean:
+    // Front forehead hairline starts above eyebrows (Y > 1.714 when Z > 0.10)
+    if (cz > 0.1 && cy < 1.714) return false;
+    // Temple/ear zone: above ears (Y > 1.668 when Z in 0.03..0.10)
+    if (cz > 0.03 && cy < 1.668) return false;
+    // Back of head / nape: down to Y = 1.612 (longer for long-flow!)
+    const napeMinY = style === 'long-flow' ? 1.59 : 1.615;
+    if (cy < napeMinY) return false;
+    return true;
+  };
+
+  for (let i = 0; i < indexAttr.count; i += 3) {
+    const a = indexAttr.getX(i);
+    const b = indexAttr.getX(i + 1);
+    const c = indexAttr.getX(i + 2);
+    if (!isScalpTri(a, b, c)) continue;
+    scalpTriIndices.push(a, b, c);
+
+    const edges: [number, number][] = [
+      [a, b],
+      [b, c],
+      [c, a],
+    ];
+    for (const [u, v] of edges) {
+      const k = u < v ? `${u}_${v}` : `${v}_${u}`;
+      const existing = edgeCounts.get(k);
+      if (existing) existing.count += 1;
+      else edgeCounts.set(k, { a: u, b: v, count: 1 });
+    }
+  }
+
+  // Map used original vertex indices -> compact local index [0..N-1]
+  const origToLocal = new Map<number, number>();
+  const localToOrig: number[] = [];
+  for (const vi of scalpTriIndices) {
+    if (!origToLocal.has(vi)) {
+      origToLocal.set(vi, localToOrig.length);
+      localToOrig.push(vi);
+    }
+  }
+
+  const N = localToOrig.length;
+  // Build 2-layer mesh: [0..N-1] = outer sculpted hair shell, [N..2N-1] = inner root anchor on skull!
+  const totalVerts = N * 2;
+  const positions = new Float32Array(totalVerts * 3);
+  const uvs = new Float32Array(totalVerts * 2);
+  const skinIndices = new Uint16Array(totalVerts * 4);
+  const skinWeights = new Float32Array(totalVerts * 4);
+  const flexes = new Float32Array(totalVerts);
+  const phases = new Float32Array(totalVerts);
+
+  const v = new THREE.Vector3();
+  const n = new THREE.Vector3();
+
+  for (let li = 0; li < N; li++) {
+    const oi = localToOrig[li];
+    const bx = posAttr.getX(oi);
+    const by = posAttr.getY(oi);
+    const bz = posAttr.getZ(oi);
+    const nx = normAttr ? normAttr.getX(oi) : bx;
+    const ny = normAttr ? normAttr.getY(oi) : by - 1.7;
+    const nz = normAttr ? normAttr.getZ(oi) : bz - 0.05;
+    n.set(nx, ny, nz).normalize();
+
+    const crownMask = THREE.MathUtils.smoothstep(by, 1.71, 1.795);
+    const frontMask = THREE.MathUtils.smoothstep(bz, 0.07, 0.155);
+    const backMask = THREE.MathUtils.smoothstep(0.05, -0.045, bz);
+    const sideMask = THREE.MathUtils.smoothstep(Math.abs(bx), 0.045, 0.088);
+
+    // Style-specific 3D sculptural thickness & shape!
+    let thick = 0.014;
+    let dx = 0;
+    let dy = 0;
+    let dz = 0;
+    let flex = 0.25 * crownMask;
+
+    if (style === 'buzz-fade') {
+      thick = THREE.MathUtils.lerp(0.008, 0.015, crownMask);
+      flex = 0.05;
+    } else if (style === 'crop-fade') {
+      thick = THREE.MathUtils.lerp(0.009, 0.025, crownMask) + frontMask * crownMask * 0.007;
+      dz += frontMask * crownMask * 0.009;
+      dy += crownMask * 0.006;
+      flex = 0.28 * crownMask;
+    } else if (style === 'side-part') {
+      const partBump = Math.sin((bx + 0.025) * 42) * 0.004 * crownMask;
+      const rightFuller = THREE.MathUtils.smoothstep(bx, -0.02, 0.05) * 0.008 * crownMask;
+      thick = THREE.MathUtils.lerp(0.011, 0.027, crownMask) + rightFuller + partBump;
+      dy += crownMask * 0.008;
+      flex = 0.38 * crownMask;
+    } else if (style === 'swept-back') {
+      thick = THREE.MathUtils.lerp(0.012, 0.03, crownMask);
+      dz -= crownMask * 0.015 + backMask * 0.008;
+      dy += crownMask * 0.012;
+      flex = 0.5 * crownMask;
+    } else if (style === 'quiff-fade') {
+      thick = THREE.MathUtils.lerp(0.008, 0.028, crownMask) + frontMask * crownMask * 0.016;
+      dy += crownMask * (0.01 + frontMask * 0.016);
+      dz += frontMask * crownMask * 0.012;
+      flex = 0.42 * crownMask;
+    } else if (style === 'curly-top') {
+      const curl =
+        Math.sin(bx * 125 + bz * 110) * Math.cos(by * 115) * 0.0065 +
+        Math.cos(bx * 80 - bz * 95) * 0.004;
+      thick = THREE.MathUtils.lerp(0.012, 0.036, crownMask) + curl * (0.35 + 0.65 * crownMask);
+      dy += crownMask * 0.014;
+      flex = 0.45 * crownMask;
+    } else if (style === 'spiky-taper') {
+      const spike = Math.abs(Math.sin(bx * 90 + bz * 85)) * 0.009 * crownMask;
+      thick = THREE.MathUtils.lerp(0.008, 0.026, crownMask) + spike;
+      dy += crownMask * (0.012 + spike * 0.7);
+      flex = 0.3 * crownMask;
+    } else if (style === 'long-flow') {
+      const napeDrop = backMask * THREE.MathUtils.smoothstep(1.74, 1.61, by);
+      thick = THREE.MathUtils.lerp(0.016, 0.029, crownMask) + sideMask * 0.008 + napeDrop * 0.022;
+      dy -= napeDrop * 0.055; // Long locks drape down past the nape!
+      dz -= napeDrop * 0.028 + backMask * 0.012;
+      flex = Math.min(0.85, crownMask * 0.3 + napeDrop * 0.75);
+    }
+
+    // Outer hair vertex (li)
+    v.set(bx + n.x * thick + dx, by + n.y * thick + dy, bz + n.z * thick + dz);
+    positions[li * 3] = v.x;
+    positions[li * 3 + 1] = v.y;
+    positions[li * 3 + 2] = v.z;
+
+    // Inner root anchor vertex (N + li) — sits 2mm inside skull so skirt seals seamlessly with ZERO gap!
+    const ri = N + li;
+    positions[ri * 3] = bx + n.x * 0.001;
+    positions[ri * 3 + 1] = by + n.y * 0.001;
+    positions[ri * 3 + 2] = bz + n.z * 0.001;
+
+    const uCoord = (Math.atan2(bx, bz - 0.05) + Math.PI) / (Math.PI * 2);
+    const vCoord = THREE.MathUtils.clamp((by - 1.58) / 0.25, 0, 1);
+    uvs[li * 2] = uCoord;
+    uvs[li * 2 + 1] = vCoord;
+    uvs[ri * 2] = uCoord;
+    uvs[ri * 2 + 1] = vCoord;
+
+    for (let k = 0; k < 4; k++) {
+      const si = skinIdxAttr.getComponent(oi, k);
+      const sw = skinWgtAttr.getComponent(oi, k);
+      skinIndices[li * 4 + k] = si;
+      skinWeights[li * 4 + k] = sw;
+      skinIndices[ri * 4 + k] = si;
+      skinWeights[ri * 4 + k] = sw;
+    }
+
+    flexes[li] = flex;
+    flexes[ri] = 0.0; // Roots never detach from skull!
+    phases[li] = uCoord;
+    phases[ri] = uCoord;
+  }
+
+  // Build outer shell triangles + closed boundary skirt quads connecting outer hair to skull!
+  const outIndices: number[] = [];
+  for (let i = 0; i < scalpTriIndices.length; i += 3) {
+    outIndices.push(
+      origToLocal.get(scalpTriIndices[i])!,
+      origToLocal.get(scalpTriIndices[i + 1])!,
+      origToLocal.get(scalpTriIndices[i + 2])!
+    );
+  }
+  for (const edge of edgeCounts.values()) {
+    if (edge.count === 1) {
+      const la = origToLocal.get(edge.a)!;
+      const lb = origToLocal.get(edge.b)!;
+      const ra = N + la;
+      const rb = N + lb;
+      outIndices.push(la, ra, rb, la, rb, lb);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndices, 4));
+  geo.setAttribute('skinWeight', new THREE.BufferAttribute(skinWeights, 4));
+  geo.setAttribute('aFlex', new THREE.BufferAttribute(flexes, 1));
+  geo.setAttribute('aPhase', new THREE.BufferAttribute(phases, 1));
+  geo.setIndex(outIndices);
+  geo.computeVertexNormals();
+  geo.computeBoundingSphere();
+
+  skullHairGeoCache.set(cacheKey, geo);
+  return geo;
+}
+
+export function attachSkullFittedHair(
+  clonedRoot: THREE.Object3D,
+  style: ProHairStyleId,
+  hairColor: string,
+  motionUniforms: GlbMotionUniforms,
+  disposables: THREE.Material[]
+): THREE.SkinnedMesh | null {
+  let bodyMesh: THREE.SkinnedMesh | null = null;
+  clonedRoot.traverse((o) => {
+    if (bodyMesh) return;
+    if (o instanceof THREE.SkinnedMesh && o.name === 'player-01-body') {
+      bodyMesh = o;
+    }
+  });
+  if (!bodyMesh) {
+    clonedRoot.traverse((o) => {
+      if (bodyMesh) return;
+      if (o instanceof THREE.SkinnedMesh && o.skeleton) bodyMesh = o;
+    });
+  }
+  if (!bodyMesh) return null;
+
+  const bm = bodyMesh as THREE.SkinnedMesh;
+  const hairGeo = buildSkullHairGeometry(bm.geometry, style);
+  const hairMat = new THREE.MeshPhysicalMaterial({
+    color: hairColor,
+    normalMap: getHairStrandNormalTexture(),
+    normalScale: new THREE.Vector2(0.85, 0.85),
+    roughness: 0.56,
+    metalness: 0.03,
+    sheen: 0.65,
+    sheenRoughness: 0.38,
+    sheenColor: new THREE.Color('#ffffff'),
+    side: THREE.DoubleSide,
+  });
+  patchGlbHairShader(hairMat, motionUniforms);
+  disposables.push(hairMat);
+
+  const hairSkinned = new THREE.SkinnedMesh(hairGeo, hairMat);
+  hairSkinned.name = `pro_hair_${style}`;
+  hairSkinned.castShadow = true;
+  hairSkinned.receiveShadow = true;
+  hairSkinned.frustumCulled = false;
+  hairSkinned.bind(bm.skeleton, bm.bindMatrix);
+  (bm.parent ?? clonedRoot).add(hairSkinned);
+  return hairSkinned;
+}
+
 const badgeCache = new Map<string, THREE.CanvasTexture>();
 
 function extractJerseySurname(playerName?: string): string {

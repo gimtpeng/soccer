@@ -8,6 +8,7 @@ import { getSoftShadowTexture } from '../../systems/graphics/pbrTextures';
 import {
   attachBootStudsToFootBone,
   attachProAthleteGear,
+  attachSkullFittedHair,
   createGlbMotionUniforms,
   getBackNumberDecalTexture,
   getBakedHeadLocalHairEntries,
@@ -17,13 +18,14 @@ import {
   getFrontChestDecalTexture,
   getProBootBumpTexture,
   getProBootTexture,
+  getProEyeTexture,
   getSockTrimTexture,
   getWovenFabricNormalTexture,
   GlbMotionUniforms,
   HAIR_GLB_URL,
   patchGlbClothShader,
-  patchGlbHairShader,
   PLAYER_GLB_URL,
+  resolveProHairStyle,
 } from '../../systems/graphics/glbFootballer';
 import { useGameStore } from '../../store/gameStore';
 import {
@@ -189,24 +191,18 @@ export const HumanoidPlayer: React.FC<HumanoidPlayerProps> = ({
     const motionUniforms = createGlbMotionUniforms();
     const facialRig = createFacialRigState(number * 7 + heightCm);
     const hasBeard3D = (number + Math.round(heightCm)) % 3 === 0;
-    const hairStyleKeys = [
-      'Hair_SimpleParted',
-      'Hair_HighFade',
-      'Hair_Undercut',
-      'Hair_SweptBack',
-      'Hair_CurlyTop',
-      'Hair_Long',
-    ];
-    const chosenHairKey = isReferee
-      ? 'Hair_SimpleParted'
-      : hairStyleKeys[Math.abs(number * 5 + Math.round(heightCm)) % hairStyleKeys.length];
+    const proHairStyle = resolveProHairStyle(playerName, number, heightCm, isReferee);
+    const chosenHairKey = proHairStyle === 'long-flow' ? 'Hair_Long' : 'Hair_SimpleParted';
+    const irisColors = ['#362012', '#4a2e19', '#294659', '#3f4f2e', '#26170e'];
+    const irisColor = irisColors[Math.abs(number * 11 + Math.round(heightCm)) % irisColors.length];
+    const customEyeTex = getProEyeTexture(irisColor);
     const hasLongSleeve = isGoalkeeper || (!isReferee && (number * 3 + Math.round(heightCm)) % 3 === 0);
     const hairFadeAmt =
-      chosenHairKey === 'Hair_HighFade' || chosenHairKey === 'Hair_Buzzed'
-        ? 0.92
-        : chosenHairKey === 'Hair_SimpleParted' || chosenHairKey === 'Hair_SweptBack'
-        ? 0.52
-        : 0.22;
+      proHairStyle === 'buzz-fade' || proHairStyle === 'crop-fade' || proHairStyle === 'quiff-fade'
+        ? 0.85
+        : proHairStyle === 'side-part' || proHairStyle === 'swept-back' || proHairStyle === 'spiky-taper'
+        ? 0.55
+        : 0.25;
     const stubbleAmt = !hasBeard3D && (number * 7 + Math.round(heightCm)) % 2 === 0 ? 0.82 : 0.0;
     const skinStyleUniforms = createAthleteSkinStyleUniforms(
       isGoalkeeper ? jerseyColor : jerseyColor,
@@ -379,12 +375,12 @@ export const HumanoidPlayer: React.FC<HumanoidPlayerProps> = ({
         disposables.push(m);
       } else if (matName === 'eye_decal') {
         const m = new THREE.MeshPhysicalMaterial({
-          map: origStd?.map ?? null,
+          map: customEyeTex,
           color: '#ffffff',
-          roughness: 0.09,
+          roughness: 0.12,
           metalness: 0.0,
-          clearcoat: 1.0,
-          clearcoatRoughness: 0.04,
+          clearcoat: 0.9,
+          clearcoatRoughness: 0.06,
           side: THREE.DoubleSide,
         });
         patchEyeGazeShader(m, facialRig.uniforms);
@@ -393,31 +389,12 @@ export const HumanoidPlayer: React.FC<HumanoidPlayerProps> = ({
       }
     });
 
-    // Mount real sculpted 3D Flowing Hair (+ optional 3D Beard) directly onto the animated `head` bone!
+    // Mount 100% Skull-Extruded Skinned 3D Footballer Hair (ZERO floating, ZERO bald players at any height!)
+    attachSkullFittedHair(cloned, proHairStyle, hairColor, motionUniforms, disposables);
+
+    // Optional 3D Beard on ~33% of players (aligned via exact ibm_head * bindMatrix)
     const hairCache = getBakedHeadLocalHairEntries(hairGltf.scene, playerGltf.scene);
-    const hairEntry = hairCache.get(chosenHairKey) ?? hairCache.get('Hair_SimpleParted');
-
-    if (headBone && hairEntry) {
-      const hMat = new THREE.MeshPhysicalMaterial({
-        color: hairColor,
-        normalMap: hairEntry.normalMap,
-        normalScale: new THREE.Vector2(0.65, 0.65),
-        roughness: 0.52,
-        metalness: 0.04,
-        sheen: 0.68,
-        sheenRoughness: 0.35,
-        sheenColor: new THREE.Color('#ffffff'),
-        side: THREE.DoubleSide,
-      });
-      patchGlbHairShader(hMat, motionUniforms);
-      disposables.push(hMat);
-
-      const hairMesh = new THREE.Mesh(hairEntry.geometry, hMat);
-      hairMesh.castShadow = true;
-      hairMesh.frustumCulled = false;
-      (headBone as THREE.Bone).add(hairMesh);
-
-      // Authentic athletic beard on ~33% of players (others get crisp 5-o'clock jawline stubble or clean shaven!)
+    if (headBone) {
       const beardEntry = hairCache.get('Hair_Beard');
       if (beardEntry && hasBeard3D) {
         const bMat = new THREE.MeshStandardMaterial({
@@ -600,6 +577,7 @@ export const HumanoidPlayer: React.FC<HumanoidPlayerProps> = ({
       if (
         o instanceof THREE.SkinnedMesh &&
         o.geometry &&
+        !o.name.startsWith('pro_hair_') &&
         !masterGeos.has(o.geometry) &&
         !seenGeo.has(o.geometry)
       ) {
