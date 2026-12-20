@@ -28,6 +28,14 @@ export const FCTrainerOverlay: React.FC = () => {
   const landingRingRef = useRef<THREE.Mesh>(null);
   const landingMatRef = useRef<THREE.MeshBasicMaterial>(null);
   const offsideLineRef = useRef<THREE.Mesh>(null);
+  const varGroupRef = useRef<THREE.Group>(null);
+  const varBlueLineRef = useRef<THREE.Mesh>(null);
+  const varBlueWallRef = useRef<THREE.Mesh>(null);
+  const varDefDropRef = useRef<THREE.Mesh>(null);
+  const varRedLineRef = useRef<THREE.Mesh>(null);
+  const varRedWallRef = useRef<THREE.Mesh>(null);
+  const varAttDropRef = useRef<THREE.Mesh>(null);
+  const varOverlapRef = useRef<THREE.Mesh>(null);
 
   const dotGeo = useMemo(() => new THREE.SphereGeometry(0.14, 10, 8), []);
 
@@ -179,9 +187,84 @@ export const FCTrainerOverlay: React.FC = () => {
 
     // 5. Live 3D Tactical Offside Line Laser across last opposing defender!
     if (offsideLineRef.current) {
-      offsideLineRef.current.visible = stadiumFx.offsideLineVisible;
-      if (stadiumFx.offsideLineVisible) {
+      offsideLineRef.current.visible = stadiumFx.offsideLineVisible && !stadiumFx.varOffsideActive;
+      if (stadiumFx.offsideLineVisible && !stadiumFx.varOffsideActive) {
         offsideLineRef.current.position.set(stadiumFx.offsideLineX, 0.036, 0);
+      }
+    }
+
+    // 6. 3D Semi-Automated VAR Offside Check Replay:
+    //    Stage 1 (0..34%): Glowing BLUE line & vertical body-plane sweeps across last defender!
+    //    Stage 2 (34..72%): Glowing RED line & vertical body-plane sweeps across attacker's leading shoulder/boot!
+    //    Stage 3 (72..100%): Red offside overlap margin strip pulses between defender & attacker!
+    if (varGroupRef.current) {
+      varGroupRef.current.visible = stadiumFx.varOffsideActive;
+      if (stadiumFx.varOffsideActive) {
+        const p = stadiumFx.varOffsideProgress;
+        const defX = stadiumFx.varOffsideDefX;
+        const defZ = stadiumFx.varOffsideDefZ;
+        const attX = stadiumFx.varOffsideAttX;
+        const attZ = stadiumFx.varOffsideAttZ;
+
+        const blueSweep = THREE.MathUtils.smoothstep(p, 0.04, 0.42);
+        const redSweep = THREE.MathUtils.smoothstep(p, 0.44, 0.76);
+        const marginReveal = THREE.MathUtils.smoothstep(p, 0.72, 0.90);
+
+        // Directed sweep FROM last defender's body directly across & grazing past the attacker's body!
+        const spanDir = attZ >= defZ ? 1 : -1;
+        const zSpan = Math.abs(attZ - defZ);
+        const blueStartZ = defZ - spanDir * 4.0;
+        const blueEndZ = defZ + spanDir * (zSpan + 8.0);
+        const curBlueTipZ = THREE.MathUtils.lerp(defZ, blueEndZ, blueSweep);
+        const blueCurStartZ = THREE.MathUtils.lerp(defZ, blueStartZ, Math.min(1, blueSweep * 1.4));
+        const blueLenZ = Math.max(0.15, Math.abs(curBlueTipZ - blueCurStartZ));
+        const blueCenterZ = (blueCurStartZ + curBlueTipZ) * 0.5;
+
+        if (varBlueLineRef.current) {
+          varBlueLineRef.current.visible = blueSweep > 0.01;
+          varBlueLineRef.current.position.set(defX, 0.048, blueCenterZ);
+          varBlueLineRef.current.scale.set(1, Math.max(0.15, blueLenZ + blueSweep * 24), 1);
+        }
+        if (varBlueWallRef.current) {
+          varBlueWallRef.current.visible = blueSweep > 0.03;
+          varBlueWallRef.current.position.set(defX, 0.95, blueCenterZ);
+          varBlueWallRef.current.scale.set(blueLenZ, 1, 1);
+        }
+        if (varDefDropRef.current) {
+          varDefDropRef.current.visible = blueSweep > 0.08;
+          varDefDropRef.current.position.set(defX, 0.92, defZ);
+        }
+
+        // Red line originates at attacker's leading body edge and sweeps back across the defender's plane!
+        const redStartZ = attZ + spanDir * 4.0;
+        const redEndZ = attZ - spanDir * (zSpan + 8.0);
+        const curRedTipZ = THREE.MathUtils.lerp(attZ, redEndZ, redSweep);
+        const redCurStartZ = THREE.MathUtils.lerp(attZ, redStartZ, Math.min(1, redSweep * 1.4));
+        const redLenZ = Math.max(0.15, Math.abs(curRedTipZ - redCurStartZ));
+        const redCenterZ = (redCurStartZ + curRedTipZ) * 0.5;
+
+        if (varRedLineRef.current) {
+          varRedLineRef.current.visible = redSweep > 0.01;
+          varRedLineRef.current.position.set(attX, 0.052, redCenterZ);
+          varRedLineRef.current.scale.set(1, Math.max(0.15, redLenZ + redSweep * 24), 1);
+        }
+        if (varRedWallRef.current) {
+          varRedWallRef.current.visible = redSweep > 0.03;
+          varRedWallRef.current.position.set(attX, 0.95, redCenterZ);
+          varRedWallRef.current.scale.set(redLenZ, 1, 1);
+        }
+        if (varAttDropRef.current) {
+          varAttDropRef.current.visible = redSweep > 0.08;
+          varAttDropRef.current.position.set(attX, 0.92, attZ);
+        }
+
+        if (varOverlapRef.current) {
+          const gapW = Math.max(0.08, Math.abs(attX - defX));
+          const overlapLenZ = Math.max(12, zSpan + 10);
+          varOverlapRef.current.visible = marginReveal > 0.01;
+          varOverlapRef.current.position.set((defX + attX) * 0.5, 0.044, (defZ + attZ) * 0.5);
+          varOverlapRef.current.scale.set(gapW, overlapLenZ * marginReveal, 1);
+        }
       }
     }
   });
@@ -239,6 +322,43 @@ export const FCTrainerOverlay: React.FC = () => {
         <planeGeometry args={[0.14, 68]} />
         <meshBasicMaterial color="#38bdf8" transparent opacity={0.38} depthWrite={false} />
       </mesh>
+
+      {/* 3D Semi-Automated VAR Offside Line Sweep Replay Visuals */}
+      <group ref={varGroupRef} visible={false}>
+        {/* Last Defender BLUE turf line + vertical body-grazing glass wall + drop beam */}
+        <mesh ref={varBlueLineRef} rotation={[-Math.PI / 2, 0, 0]}>
+          <planeGeometry args={[0.16, 1]} />
+          <meshBasicMaterial color="#38bdf8" transparent opacity={0.95} depthWrite={false} />
+        </mesh>
+        <mesh ref={varBlueWallRef} rotation={[0, Math.PI / 2, 0]}>
+          <planeGeometry args={[1, 1.9]} />
+          <meshBasicMaterial color="#0ea5e9" transparent opacity={0.26} side={THREE.DoubleSide} depthWrite={false} />
+        </mesh>
+        <mesh ref={varDefDropRef}>
+          <cylinderGeometry args={[0.045, 0.045, 1.85, 10]} />
+          <meshBasicMaterial color="#7dd3fc" transparent opacity={0.92} />
+        </mesh>
+
+        {/* Offside Attacker RED turf line + vertical body-grazing glass wall + drop beam */}
+        <mesh ref={varRedLineRef} rotation={[-Math.PI / 2, 0, 0]}>
+          <planeGeometry args={[0.16, 1]} />
+          <meshBasicMaterial color="#ef4444" transparent opacity={0.95} depthWrite={false} />
+        </mesh>
+        <mesh ref={varRedWallRef} rotation={[0, Math.PI / 2, 0]}>
+          <planeGeometry args={[1, 1.9]} />
+          <meshBasicMaterial color="#dc2626" transparent opacity={0.3} side={THREE.DoubleSide} depthWrite={false} />
+        </mesh>
+        <mesh ref={varAttDropRef}>
+          <cylinderGeometry args={[0.045, 0.045, 1.85, 10]} />
+          <meshBasicMaterial color="#fca5a5" transparent opacity={0.95} />
+        </mesh>
+
+        {/* Translucent Red Offside Overlap Margin Strip on Turf */}
+        <mesh ref={varOverlapRef} rotation={[-Math.PI / 2, 0, 0]}>
+          <planeGeometry args={[1, 1]} />
+          <meshBasicMaterial color="#ef4444" transparent opacity={0.36} depthWrite={false} />
+        </mesh>
+      </group>
     </group>
   );
 };

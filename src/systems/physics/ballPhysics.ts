@@ -314,20 +314,23 @@ export function computeKickSolution(params: {
     };
   }
 
-  // FINESSE SHOT (Z + D) — Clean, natural realistic football curler (no weird exaggerated arc!)
+  // FINESSE SHOT (Z + D) — Authentic in-swinging curler: starts slightly outside the far post & curls BACK INTO the goal!
   if (action === 'finesse') {
     const inwardZSign = shooterZ >= 0 ? -1 : 1;
     const useTrivela = hasTrivela && !fromFreeKick && Math.abs(shooterZ) < 10;
     const effectiveZSign = useTrivela ? -inwardZSign : inwardZSign;
-    const curveSign = -effectiveZSign * attackDir;
+    // Correct Magnus sign (`+effectiveZSign * attackDir`) so lateral force `fz = (-vx/hSpd) * curveY`
+    // ALWAYS curls INWARD back toward the goalmouth (never outward away from the post)!
+    const curveSign = effectiveZSign * attackDir;
 
     const deadBallBonus = fromFreeKick && hasDeadBall ? 1.18 : fromFreeKick ? 1.08 : 1.0;
-    // Natural, smooth football curl (1.05 ~ 1.55 m/s²)
+    // Smooth, realistic football curl (1.6 ~ 2.4 m/s²)
     const curveAccel =
-      (hasFinessePlus || useTrivela ? 1.55 : 1.05) * (0.85 + p * 0.25) * deadBallBonus;
+      (hasFinessePlus || useTrivela ? 2.35 : 1.65) * (0.85 + p * 0.25) * deadBallBonus;
 
-    const compMeters = hasFinessePlus || (fromFreeKick && hasDeadBall) ? 0.52 : 0.34;
-    const farPostZ = effectiveZSign * (GOAL_HALF_WIDTH * 0.78) - effectiveZSign * compMeters;
+    // Aim slightly outside the far post (+compMeters) so the inward curl bends cleanly inside the post!
+    const compMeters = hasFinessePlus || (fromFreeKick && hasDeadBall) ? 0.95 : 0.65;
+    const farPostZ = effectiveZSign * (GOAL_HALF_WIDTH * 0.78) + effectiveZSign * compMeters;
     const finToX = goalX - shooterX;
     const finToZ = farPostZ - shooterZ;
     const finLen = Math.hypot(finToX, finToZ) || 1;
@@ -335,9 +338,9 @@ export function computeKickSolution(params: {
     const rz = finToZ / finLen;
 
     const speed =
-      (25 + p * 10) *
+      (26 + p * 10) *
       effectiveShootFactor *
-      (hasFinessePlus ? 1.05 : 1.0) *
+      (hasFinessePlus ? 1.06 : 1.0) *
       (fromFreeKick && hasDeadBall ? 1.08 : 1.0);
     const wallLift = fromFreeKick ? 2.1 : 0;
     const vy = 2.6 + wallLift + Math.min(2.0, distToGoal * 0.06) + p * 1.6;
@@ -346,7 +349,7 @@ export function computeKickSolution(params: {
       vx: rx * speed,
       vy,
       vz: rz * speed,
-      spin: { curveY: curveSign * curveAccel, dipY: fromFreeKick ? 2.8 : 1.15 },
+      spin: { curveY: curveSign * curveAccel, dipY: fromFreeKick ? 2.8 : 1.25 },
       trailKind: fromFreeKick && hasDeadBall ? 'acrobatic' : 'finesse',
       triggeredTrait:
         fromFreeKick && hasDeadBall

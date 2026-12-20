@@ -1166,9 +1166,44 @@ export const MatchHUD: React.FC = () => {
           </>
         )}
 
-        {matchPhase === 'goal-replay' && (
+        {matchPhase === 'goal-replay' && stadiumFx.replayKind === 'offside' && (
+          <div className="pointer-events-auto flex flex-col items-center gap-2 rounded-2xl border-2 border-sky-400/70 bg-[#061124]/92 px-5 py-3 text-white shadow-[0_0_35px_rgba(56,189,248,0.35)] backdrop-blur">
+            <div className="flex flex-wrap items-center justify-center gap-2 text-xs font-black tracking-wide">
+              <span className="flex items-center gap-1.5 rounded-md bg-sky-500/25 px-2.5 py-0.5 text-sky-300">
+                <span className="h-2 w-2 animate-ping rounded-full bg-sky-400" />
+                🖥️ VAR SEMI-AUTOMATED OFFSIDE
+              </span>
+              <span className="text-white">
+                {stadiumFx.varOffsidePlayerName || '공격수'}
+              </span>
+              <span className="rounded-md bg-rose-600 px-2 py-0.5 text-[11px] font-black text-white">
+                +{stadiumFx.varOffsideCm}cm OFFSIDE
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-3 text-[11px] font-bold">
+              <span className="flex items-center gap-1.5 text-sky-300">
+                <span className="inline-block h-2.5 w-2.5 rounded-sm bg-sky-400" />
+                최종 수비수 기준선
+              </span>
+              <span className="flex items-center gap-1.5 text-rose-300">
+                <span className="inline-block h-2.5 w-2.5 rounded-sm bg-rose-500" />
+                공격수 신체 스침·돌출 라인
+              </span>
+              <button
+                onClick={requestSkipReplay}
+                className="rounded-lg bg-white/15 px-2.5 py-0.5 text-[10px] font-black text-white hover:bg-white/25"
+              >
+                [SPACE] 건너뛰기
+              </button>
+            </div>
+          </div>
+        )}
+
+        {matchPhase === 'goal-replay' && stadiumFx.replayKind !== 'offside' && (
           <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-1.5 rounded-2xl border border-amber-400/50 bg-[#081020]/90 px-4 py-2 text-[11px] font-black text-white shadow-2xl backdrop-blur">
-            <span className="text-amber-300">🎬 SLOW-MO REPLAY</span>
+            <span className={stadiumFx.replayKind === 'save' ? 'text-emerald-300' : 'text-amber-300'}>
+              {stadiumFx.replayKind === 'save' ? '🧤 SUPER SAVE REPLAY' : '🎬 SLOW-MO REPLAY'}
+            </span>
             {(
               [
                 [0.22, '1: 0.22x'],
@@ -1190,16 +1225,18 @@ export const MatchHUD: React.FC = () => {
                 {lbl}
               </button>
             ))}
-            <button
-              onClick={() => {
-                const order: Array<typeof stadiumFx.replayCamOverride> = ['auto', 'trajectory', 'behind-gk', 'low-turf'];
-                stadiumFx.replayCamOverride =
-                  order[(order.indexOf(stadiumFx.replayCamOverride) + 1) % order.length];
-              }}
-              className="rounded-lg bg-sky-500/25 px-2.5 py-0.5 text-[10px] font-black text-sky-200 hover:bg-sky-500/40"
-            >
-              [V] 🎥 앵글 전환
-            </button>
+            {stadiumFx.replayKind === 'goal' && (
+              <button
+                onClick={() => {
+                  const order: Array<typeof stadiumFx.replayCamOverride> = ['auto', 'trajectory', 'behind-gk', 'low-turf'];
+                  stadiumFx.replayCamOverride =
+                    order[(order.indexOf(stadiumFx.replayCamOverride) + 1) % order.length];
+                }}
+                className="rounded-lg bg-sky-500/25 px-2.5 py-0.5 text-[10px] font-black text-sky-200 hover:bg-sky-500/40"
+              >
+                [V] 🎥 앵글 전환
+              </button>
+            )}
             <button
               onClick={requestSkipReplay}
               className="rounded-lg bg-white/15 px-2.5 py-0.5 text-[10px] font-black text-white hover:bg-white/25"
@@ -1216,14 +1253,48 @@ export const MatchHUD: React.FC = () => {
         )}
 
         {replayActive && (
-          <div className="pointer-events-auto flex items-center gap-4 rounded-full border border-rose-500/50 bg-[#090e1a]/90 px-5 py-2 shadow-xl backdrop-blur">
-            <span className="flex items-center gap-2 text-xs font-black tracking-widest text-rose-400">
-              <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-rose-500" />
-              SLOW-MO REPLAY
+          <div
+            className={`pointer-events-auto flex items-center gap-4 rounded-full border bg-[#090e1a]/90 px-5 py-2 shadow-xl backdrop-blur ${
+              stadiumFx.replayKind === 'offside'
+                ? 'border-sky-400/60'
+                : stadiumFx.replayKind === 'save'
+                ? 'border-emerald-400/60'
+                : 'border-rose-500/50'
+            }`}
+          >
+            <span
+              className={`flex items-center gap-2 text-xs font-black tracking-widest ${
+                stadiumFx.replayKind === 'offside'
+                  ? 'text-sky-300'
+                  : stadiumFx.replayKind === 'save'
+                  ? 'text-emerald-300'
+                  : 'text-rose-400'
+              }`}
+            >
+              <span
+                className={`h-2.5 w-2.5 animate-pulse rounded-full ${
+                  stadiumFx.replayKind === 'offside'
+                    ? 'bg-sky-400'
+                    : stadiumFx.replayKind === 'save'
+                    ? 'bg-emerald-400'
+                    : 'bg-rose-500'
+                }`}
+              />
+              {stadiumFx.replayKind === 'offside'
+                ? 'VAR OFFSIDE LINE CHECK'
+                : stadiumFx.replayKind === 'save'
+                ? 'SUPER SAVE REPLAY'
+                : 'SLOW-MO REPLAY'}
             </span>
             <div className="h-1.5 w-36 overflow-hidden rounded-full bg-slate-700">
               <div
-                className="h-full bg-rose-500 transition-all"
+                className={`h-full transition-all ${
+                  stadiumFx.replayKind === 'offside'
+                    ? 'bg-sky-400'
+                    : stadiumFx.replayKind === 'save'
+                    ? 'bg-emerald-400'
+                    : 'bg-rose-500'
+                }`}
                 style={{ width: `${Math.round(replayProgress * 100)}%` }}
               />
             </div>

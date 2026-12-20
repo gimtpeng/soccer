@@ -30,6 +30,14 @@ export interface CameraFocusData {
   takerZ?: number;
   setPieceAimX?: number;
   setPieceAimZ?: number;
+  cardCloseup?: {
+    active: boolean;
+    refX: number;
+    refZ: number;
+    offX: number;
+    offZ: number;
+    isVerdict: boolean;
+  };
 }
 
 interface MatchCameraProps {
@@ -76,8 +84,73 @@ export const MatchCamera: React.FC<MatchCameraProps> = ({ focusRef }) => {
       return;
     }
 
+    // Referee Yellow/Red Card Pitch-Level Broadcast Close-Up Camera!
+    if (f.cardCloseup?.active) {
+      const { refX, refZ, offX, offZ, isVerdict } = f.cardCloseup;
+      const midX = (refX + offX) * 0.5;
+      const midZ = (refZ + offZ) * 0.5;
+      const dx = offX - refX;
+      const dz = offZ - refZ;
+      const len = Math.hypot(dx, dz) || 1;
+      // Stand beside the referee & offender so BOTH the raised card & offender's face are framed cleanly!
+      const perpX = -dz / len;
+      const perpZ = dx / len;
+      const sideSign = perpZ >= 0 ? 1 : -1;
+      const distSide = isVerdict ? 2.45 : 4.0;
+      desiredPos.current.set(
+        midX + perpX * sideSign * distSide,
+        isVerdict ? 1.68 : 1.95,
+        midZ + perpZ * sideSign * distSide
+      );
+      desiredLook.current.set(midX, isVerdict ? 1.66 : 1.4, midZ);
+      camera.position.lerp(desiredPos.current, Math.min(1, dt * 6.5));
+      currentLook.current.lerp(desiredLook.current, Math.min(1, dt * 7.5));
+      camera.lookAt(currentLook.current);
+      return;
+    }
+
     if (f.matchPhase === 'goal-replay') {
-      // Enhanced 3-angle slow-motion broadcast replay with live manual angle override (`V` key / HUD)!
+      // 1) Semi-Automated 3D VAR Offside Line Check Camera (perpendicular touchline-aligned sweep across defender & attacker bodies!)
+      if (stadiumFx.replayKind === 'offside' && stadiumFx.varOffsideActive) {
+        const defX = stadiumFx.varOffsideDefX;
+        const attX = stadiumFx.varOffsideAttX;
+        const midX = (defX + attX) * 0.5;
+        const focusZ = (stadiumFx.varOffsideAttZ + stadiumFx.varOffsideDefZ) * 0.5;
+        const camSideZ = focusZ > 12 ? -10.5 : 10.5;
+        // Slowly glide along the exact offside plane as the Blue & Red lines sweep past the bodies!
+        const sweepZoom = THREE.MathUtils.lerp(1.0, 0.68, THREE.MathUtils.smoothstep(stadiumFx.varOffsideProgress, 0.25, 0.85));
+        desiredPos.current.set(
+          midX + (stadiumFx.varOffsideProgress - 0.5) * 0.6,
+          THREE.MathUtils.lerp(4.4, 2.35, 1 - sweepZoom),
+          focusZ + camSideZ * sweepZoom
+        );
+        desiredLook.current.set(midX, 1.15, focusZ);
+        camera.position.lerp(desiredPos.current, Math.min(1, dt * 6.0));
+        currentLook.current.lerp(desiredLook.current, Math.min(1, dt * 7.5));
+        camera.lookAt(currentLook.current);
+        return;
+      }
+
+      // 2) Instant Short Super Save Replay Camera (tight dramatic behind-the-GK & goalmouth dive angle!)
+      if (stadiumFx.replayKind === 'save') {
+        const goalSide = f.scoringTeam === 'home' ? 1 : -1;
+        const goalX = goalSide * HALF_LENGTH;
+        if (f.replayProgress < 0.52) {
+          // Behind-GK diving close-up!
+          desiredPos.current.set(goalX + goalSide * 3.4, 1.85, f.ballZ * 0.35 + 1.1);
+          desiredLook.current.set(f.ballX, Math.max(0.85, f.ballY), f.ballZ);
+        } else {
+          // Low-turf goalmouth front-diagonal angle showing outstretched gloves!
+          desiredPos.current.set(goalX - goalSide * 8.2, 1.75, f.ballZ >= 0 ? -7.5 : 7.5);
+          desiredLook.current.set(goalX - goalSide * 1.4, Math.max(0.95, f.ballY), f.ballZ * 0.6);
+        }
+        camera.position.lerp(desiredPos.current, Math.min(1, dt * 7.2));
+        currentLook.current.lerp(desiredLook.current, Math.min(1, dt * 9.2));
+        camera.lookAt(currentLook.current);
+        return;
+      }
+
+      // 3) Enhanced 3-angle slow-motion broadcast Goal Replay with live manual angle override (`V` key / HUD)!
       const goalSide = f.scoringTeam === 'home' ? 1 : -1;
       const goalX = goalSide * HALF_LENGTH;
       const ov = stadiumFx.replayCamOverride;

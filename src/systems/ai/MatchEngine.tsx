@@ -291,8 +291,58 @@ export const MatchEngine: React.FC = () => {
   const prevBallPosRef = useRef<[number, number, number]>([0, BALL_RADIUS, 0]);
   const replayBallPosRef = useRef<[number, number, number]>([0, BALL_RADIUS, 0]);
   const replayBufferRef = useRef<ReplayFrame[]>([]);
+  const activeReplayFramesRef = useRef<ReplayFrame[]>([]);
   const replayRecordAccumRef = useRef(0);
   const replayPlaybackTimerRef = useRef(0);
+  const pendingSaveReplayRef = useRef<{
+    timer: number;
+    gkTeam: 'home' | 'away';
+    gkName: string;
+  } | null>(null);
+  const saveReplayCooldownRef = useRef(0);
+  const saveResumeStateRef = useRef<{
+    resumeMode: 'playing' | 'set-piece';
+    ballPos: [number, number, number];
+    ballVel: [number, number, number];
+    ballSpin: BallSpinState;
+    carrierId: string | null;
+    players: Array<{
+      x: number;
+      y: number;
+      z: number;
+      vx: number;
+      vz: number;
+      rotY: number;
+      anim: AnimationState;
+    }>;
+    setPiece?: {
+      type: SetPieceType;
+      restartTeam: 'home' | 'away';
+      spot: [number, number];
+    };
+  } | null>(null);
+  const offsideReplayDataRef = useRef<{
+    frame: ReplayFrame;
+    defX: number;
+    defZ: number;
+    attX: number;
+    attZ: number;
+    offsideCm: number;
+    playerName: string;
+    team: 'home' | 'away';
+    spot: [number, number];
+  } | null>(null);
+  const varOffsideDisallowedSnapRef = useRef<{
+    frame: ReplayFrame;
+    defX: number;
+    defZ: number;
+    attX: number;
+    attZ: number;
+    offsideCm: number;
+    playerName: string;
+    team: 'home' | 'away';
+    spot: [number, number];
+  } | null>(null);
   const celebTimerRef = useRef(0);
   const celebStageRef = useRef<'roam' | 'performing'>('roam');
   const celebRoamTimerRef = useRef(5.0);
@@ -379,6 +429,14 @@ export const MatchEngine: React.FC = () => {
     playerName: string;
     spot: [number, number];
     delayTimer: number;
+    offsideSnapshot?: {
+      frame: ReplayFrame;
+      defX: number;
+      defZ: number;
+      attX: number;
+      attZ: number;
+      offsideCm: number;
+    };
   } | null>(null);
   const varWillDisallowRef = useRef(false);
   const varDisallowReasonRef = useRef('');
@@ -406,6 +464,10 @@ export const MatchEngine: React.FC = () => {
     ballXAtKick: number;
     offsidePlayerIds: Set<string>;
     active: boolean;
+    passFrame?: ReplayFrame;
+    defX?: number;
+    defZ?: number;
+    offsideAttackers?: Record<string, { x: number; z: number }>;
   } | null>(null);
 
   const controlledIdRef = useRef<string>('');
@@ -490,6 +552,13 @@ export const MatchEngine: React.FC = () => {
     pendingOffsideRef.current = null;
     varWillDisallowRef.current = false;
     varDisallowReasonRef.current = '';
+    activeReplayFramesRef.current = [];
+    pendingSaveReplayRef.current = null;
+    saveReplayCooldownRef.current = 0;
+    saveResumeStateRef.current = null;
+    offsideReplayDataRef.current = null;
+    varOffsideDisallowedSnapRef.current = null;
+    cameraFocusRef.current.cardCloseup = undefined;
 
     const derby = getDerbyMatch(homeClub.id, awayClub.id);
     derbyNameRef.current = derby ? derby.name : null;
@@ -918,12 +987,46 @@ export const MatchEngine: React.FC = () => {
     if (isPassType) {
       if (!opts?.noOffside) {
         const offsideSet = new Set<string>();
+        const attackSign = kicker.team === 'home' ? 1 : -1;
+        const offsideAttackers: Record<string, { x: number; z: number }> = {};
         for (const mate of playersRef.current) {
           if (mate.team === kicker.team && mate.id !== kicker.id && !mate.sentOff) {
             if (isPlayerOffside(mate, ballPos.x, playersRef.current)) {
               offsideSet.add(mate.id);
+              // Leading body/shoulder edge in attack direction for Semi-Automated VAR Offside Check
+              offsideAttackers[mate.id] = { x: mate.x + attackSign * 0.24, z: mate.z };
             }
           }
+        }
+        let passFrame: ReplayFrame | undefined;
+        let defX: number | undefined;
+        let defZ: number | undefined;
+        if (offsideSet.size > 0) {
+          const defTeam = kicker.team === 'home' ? 'away' : 'home';
+          const sortedDefs = playersRef.current
+            .filter((pl) => pl.team === defTeam && !pl.sentOff)
+            .sort((a, b) => (kicker.team === 'home' ? b.x - a.x : a.x - b.x));
+          const lastDef = sortedDefs[1] ?? sortedDefs[0];
+          const lastDefEdgeX = (lastDef?.x ?? 0) + attackSign * 0.16;
+          defX =
+            kicker.team === 'home'
+              ? Math.max(0.5, ballPos.x, lastDefEdgeX)
+              : Math.min(-0.5, ballPos.x, lastDefEdgeX);
+          defZ = lastDef ? lastDef.z : 0;
+          const bVelKick = body.linvel();
+          passFrame = {
+            t: localElapsedRef.current,
+            ballPos: [ballPos.x, ballPos.y, ballPos.z],
+            ballVel: [bVelKick.x, bVelKick.y, bVelKick.z],
+            players: playersRef.current.map((pl) => ({
+              id: pl.id,
+              x: pl.x,
+              y: pl.y,
+              z: pl.z,
+              rotY: pl.rotY,
+              anim: pl.anim as AnimationState,
+            })),
+          };
         }
         lastPassInfoRef.current = {
           passerId: kicker.id,
@@ -931,6 +1034,10 @@ export const MatchEngine: React.FC = () => {
           ballXAtKick: ballPos.x,
           offsidePlayerIds: offsideSet,
           active: true,
+          passFrame,
+          defX,
+          defZ,
+          offsideAttackers,
         };
       } else {
         lastPassInfoRef.current = null;
@@ -2103,14 +2210,14 @@ export const MatchEngine: React.FC = () => {
       verdict = isRed ? 'red' : 'yellow';
     }
 
-    // Start On-Pitch Referee Approach -> Card/Warning Sequence!
+    // Start On-Pitch Referee Approach -> Close-Up Card Reveal -> Official Booking Sequence!
     refFoulSeqRef.current = {
       stage: 'approach',
       offenderId: offender.id,
       offenderX: offender.x,
       offenderZ: offender.z,
       verdict,
-      verdictTimer: 1.45,
+      verdictTimer: verdict === 'warning' ? 1.45 : 2.35,
       applied: false,
       inBox,
       minute,
@@ -2668,6 +2775,29 @@ export const MatchEngine: React.FC = () => {
         }
         if (ctx?.varDisallowed) {
           varWillDisallowRef.current = false;
+          const varOffSnap = varOffsideDisallowedSnapRef.current;
+          varOffsideDisallowedSnapRef.current = null;
+          if (!isOnlinePvP && varOffSnap) {
+            offsideReplayDataRef.current = varOffSnap;
+            stadiumFx.replayKind = 'offside';
+            stadiumFx.varOffsideActive = true;
+            stadiumFx.varOffsideProgress = 0;
+            stadiumFx.varOffsideDefX = varOffSnap.defX;
+            stadiumFx.varOffsideDefZ = varOffSnap.defZ;
+            stadiumFx.varOffsideAttX = varOffSnap.attX;
+            stadiumFx.varOffsideAttZ = varOffSnap.attZ;
+            stadiumFx.varOffsideCm = varOffSnap.offsideCm;
+            stadiumFx.varOffsidePlayerName = varOffSnap.playerName;
+            replayModeRef.current = true;
+            replayPlaybackTimerRef.current = 0;
+            store.setMatchPhase('goal-replay');
+            store.setReplayState(true, 0);
+            store.setBanner(
+              '🖥️ VAR 오프사이드 라인 판독',
+              `${varOffSnap.playerName} · 최종 수비수 기준 +${varOffSnap.offsideCm}cm 오프사이드 확인`
+            );
+            return;
+          }
           const defTeam = store.lastGoal?.team === 'home' ? 'away' : 'home';
           const spot = varRestartSpotRef.current;
           store.setSetPiece('freekick', defTeam, spot);
@@ -2680,6 +2810,11 @@ export const MatchEngine: React.FC = () => {
           return;
         }
         if (replayBufferRef.current.length > 10) {
+          stadiumFx.replayKind = 'goal';
+          stadiumFx.varOffsideActive = false;
+          stadiumFx.replaySpeed = 0.36;
+          activeReplayFramesRef.current = [];
+          cameraFocusRef.current.cardCloseup = undefined;
           replayModeRef.current = true;
           replayPlaybackTimerRef.current = 0;
           store.setMatchPhase('goal-replay');
@@ -2907,12 +3042,185 @@ export const MatchEngine: React.FC = () => {
       return;
     }
 
-    // GOAL REPLAY (0.36x Slow Motion)
+    // REPLAY PHASE: 1) Semi-Automated 3D VAR Offside Line Sweep, 2) Short Super Save Slow-Mo, 3) Goal Replay!
     if (phase === 'goal-replay') {
-      const buf = replayBufferRef.current;
+      cameraFocusRef.current.cardCloseup = undefined;
+      body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+      body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+
       const skipRequested = store.skipReplayRequest !== prevSkipReplayRef.current;
       if (skipRequested) prevSkipReplayRef.current = store.skipReplayRequest;
 
+      // Mode 1: Semi-Automated 3D VAR Offside Line Check Replay (Freeze-frame at kick + Blue/Red body-grazing line sweep!)
+      if (stadiumFx.replayKind === 'offside' && offsideReplayDataRef.current) {
+        const varData = offsideReplayDataRef.current;
+        replayPlaybackTimerRef.current += dt;
+        const progress = Math.min(1, replayPlaybackTimerRef.current / 3.9);
+        stadiumFx.varOffsideActive = true;
+        stadiumFx.varOffsideProgress = progress;
+        store.setReplayState(true, progress);
+
+        const frame = varData.frame;
+        replayBallPosRef.current = frame.ballPos;
+        frame.players.forEach((fp, i) => {
+          const rr = renderRefs.current[i]?.current;
+          if (rr) {
+            rr.x = fp.x;
+            rr.y = fp.y;
+            rr.z = fp.z;
+            rr.rotY = fp.rotY;
+            rr.speed = 0;
+            rr.anim = fp.anim;
+            rr.isControlled = false;
+            rr.powerCharge = 0;
+          }
+        });
+        cameraFocusRef.current.ballX = frame.ballPos[0];
+        cameraFocusRef.current.ballY = frame.ballPos[1];
+        cameraFocusRef.current.ballZ = frame.ballPos[2];
+        cameraFocusRef.current.replayProgress = progress;
+        cameraFocusRef.current.matchPhase = 'goal-replay';
+
+        if (progress >= 1 || skipRequested) {
+          stadiumFx.varOffsideActive = false;
+          stadiumFx.varOffsideProgress = 0;
+          stadiumFx.replayKind = 'goal';
+          replayModeRef.current = false;
+          offsideReplayDataRef.current = null;
+          store.setReplayState(false, 0);
+          const oppTeam = varData.team === 'home' ? 'away' : 'home';
+          store.setSetPiece('freekick', oppTeam, varData.spot);
+          store.setMatchPhase('set-piece');
+          store.setBanner(
+            '🚩 오프사이드 확정 · 간접 프리킥',
+            `${varData.playerName} (+${varData.offsideCm}cm) 오프사이드 — 수비 팀 프리킥 재개`
+          );
+          setPieceTimerRef.current = oppTeam === activeUserTeam ? 4.2 : 1.45;
+          setPieceTriggerRef.current = 'none';
+          setPieceAimRef.current = [oppTeam === 'home' ? 1 : -1, 0];
+          resetBallAt(varData.spot[0], BALL_RADIUS + 0.05, varData.spot[1]);
+        }
+        return;
+      }
+
+      // Mode 2: Instant Short Super Save Replay (ONLY the save moment in tight dramatic slow motion!)
+      if (stadiumFx.replayKind === 'save') {
+        const resume = saveResumeStateRef.current;
+        if (resume && resume.resumeMode === 'playing') {
+          body.setTranslation(
+            { x: resume.ballPos[0], y: resume.ballPos[1], z: resume.ballPos[2] },
+            true
+          );
+        }
+        const buf =
+          activeReplayFramesRef.current.length > 1
+            ? activeReplayFramesRef.current
+            : replayBufferRef.current.slice(-48);
+        replayPlaybackTimerRef.current += dt * stadiumFx.replaySpeed;
+        const totalDur = Math.max(0.95, buf.length > 1 ? buf[buf.length - 1].t - buf[0].t : 1.55);
+        const progress = Math.min(1, replayPlaybackTimerRef.current / totalDur);
+        store.setReplayState(true, progress);
+
+        const frameIdx = Math.min(buf.length - 1, Math.floor(progress * Math.max(0, buf.length - 1)));
+        const frame = buf[frameIdx];
+        if (frame) {
+          replayBallPosRef.current = frame.ballPos;
+          frame.players.forEach((fp, i) => {
+            const rr = renderRefs.current[i]?.current;
+            if (rr) {
+              rr.x = fp.x;
+              rr.y = fp.y;
+              rr.z = fp.z;
+              rr.rotY = fp.rotY;
+              rr.anim = fp.anim;
+              rr.isControlled = false;
+              rr.powerCharge = 0;
+            }
+          });
+          cameraFocusRef.current.ballX = frame.ballPos[0];
+          cameraFocusRef.current.ballY = frame.ballPos[1];
+          cameraFocusRef.current.ballZ = frame.ballPos[2];
+          cameraFocusRef.current.replayProgress = progress;
+          cameraFocusRef.current.matchPhase = 'goal-replay';
+        }
+
+        if (progress >= 1 || skipRequested) {
+          stadiumFx.replayKind = 'goal';
+          stadiumFx.replaySpeed = 0.36;
+          replayModeRef.current = false;
+          activeReplayFramesRef.current = [];
+          saveResumeStateRef.current = null;
+          store.setReplayState(false, 0);
+          store.setBanner(null, null);
+
+          if (resume?.resumeMode === 'set-piece' && resume.setPiece) {
+            const sp = resume.setPiece;
+            const restartClub = sp.restartTeam === 'home' ? homeClub : awayClub;
+            const isUserRestart =
+              sp.restartTeam === activeUserTeam && store.matchConfig.mode !== 'referee';
+            store.setSetPiece(sp.type, sp.restartTeam, sp.spot);
+            store.setMatchPhase('set-piece');
+            if (sp.type === 'corner') broadcastCommentary.trigger('corner');
+            store.setBanner(
+              sp.type === 'corner' ? 'CORNER KICK' : sp.type === 'throwin' ? 'THROW IN' : 'GOAL KICK',
+              isUserRestart
+                ? '방향키 조준 → S(패스) / A(크로스) / D(킥)!'
+                : `${restartClub.shortName} 세트피스`
+            );
+            setPieceTimerRef.current = isUserRestart ? 4.5 : 1.35;
+            setPieceTriggerRef.current = 'none';
+            const [spX, spZ] = sp.spot;
+            if (sp.type === 'throwin') {
+              setPieceAimRef.current = [sp.restartTeam === 'home' ? 0.5 : -0.5, spZ > 0 ? -0.9 : 0.9];
+            } else if (sp.type === 'corner') {
+              setPieceAimRef.current = [spX > 0 ? -0.55 : 0.55, spZ > 0 ? -0.85 : 0.85];
+            } else {
+              setPieceAimRef.current = [sp.restartTeam === 'home' ? 1 : -1, 0];
+            }
+            resetBallAt(sp.spot[0], BALL_RADIUS + 0.05, sp.spot[1]);
+          } else if (resume) {
+            resume.players.forEach((rp, i) => {
+              const pl = players[i];
+              if (pl) {
+                pl.x = rp.x;
+                pl.y = rp.y;
+                pl.z = rp.z;
+                pl.vx = rp.vx;
+                pl.vz = rp.vz;
+                pl.rotY = rp.rotY;
+                pl.anim = rp.anim;
+              }
+              const rr = renderRefs.current[i]?.current;
+              if (rr) {
+                rr.x = rp.x;
+                rr.y = rp.y;
+                rr.z = rp.z;
+                rr.rotY = rp.rotY;
+                rr.anim = rp.anim;
+              }
+            });
+            ballSpinRef.current = { ...resume.ballSpin };
+            carrierIdRef.current = resume.carrierId;
+            body.setTranslation(
+              { x: resume.ballPos[0], y: resume.ballPos[1], z: resume.ballPos[2] },
+              true
+            );
+            body.setLinvel(
+              { x: resume.ballVel[0], y: resume.ballVel[1], z: resume.ballVel[2] },
+              true
+            );
+            prevBallPosRef.current = [...resume.ballPos];
+            kickLockoutRef.current = Math.max(kickLockoutRef.current, 0.25);
+            store.setMatchPhase('playing');
+          } else {
+            store.setMatchPhase('playing');
+          }
+        }
+        return;
+      }
+
+      // Mode 3: Normal Broadcast Goal Replay (0.36x Slow Motion)
+      const buf = replayBufferRef.current;
       replayPlaybackTimerRef.current += dt * stadiumFx.replaySpeed;
       const totalDur = buf.length > 1 ? buf[buf.length - 1].t - buf[0].t : 3;
       const progress = Math.min(1, replayPlaybackTimerRef.current / Math.max(1.2, totalDur));
@@ -3003,22 +3311,32 @@ export const MatchEngine: React.FC = () => {
             ref.rotY = Math.atan2(dx, dz);
           }
         } else {
-          // Stage 2: Deliver Warning, Yellow Card, or Red Card!
+          // Stage 2: Close-Up Card Reveal FIRST -> then Official Booking / Warning Verdict!
           ref.speed = 0;
           ref.rotY = Math.atan2(dx, dz);
-          if (!refSeq.applied) {
-            refSeq.applied = true;
-            const offName = offenderObj
-              ? getPlayerName(offenderObj.data, store.useRealNames)
-              : '선수';
-            if (refSeq.verdict === 'warning') {
+          const offName = offenderObj
+            ? getPlayerName(offenderObj.data, store.useRealNames)
+            : '선수';
+          if (refSeq.verdict === 'warning') {
+            if (!refSeq.applied) {
+              refSeq.applied = true;
               ref.anim = 'ref-warn';
               store.setBanner('⚠️ 주심 구두 경고!', `${offName}에게 주심이 다가와 반칙 주의를 줍니다`);
               setSkillCallout(`⚠️ 주심 구두 경고: ${offName}`);
-            } else {
-              const isRed = refSeq.verdict === 'red';
-              ref.anim = 'card';
-              ref.refCardColor = isRed ? 'red' : 'yellow';
+            }
+          } else {
+            // Pull out & show the Yellow/Red card UP CLOSE immediately as the close-up camera zooms in!
+            const isRed = refSeq.verdict === 'red';
+            ref.anim = 'card';
+            ref.refCardColor = isRed ? 'red' : 'yellow';
+            if (!refSeq.applied && refSeq.verdictTimer > 1.55) {
+              store.setBanner(
+                isRed ? '🟥 주심 레드카드 꺼내는 중...' : '🟨 주심 옐로카드 꺼내는 중...',
+                `${offName}에게 주심이 가까이 다가가 카드를 들어 올립니다`
+              );
+            }
+            if (!refSeq.applied && refSeq.verdictTimer <= 1.55) {
+              refSeq.applied = true;
               if (offenderObj) {
                 offenderObj.yellowCards += 1;
               }
@@ -3077,17 +3395,29 @@ export const MatchEngine: React.FC = () => {
             }
             ref.anim = 'idle';
             refFoulSeqRef.current = null;
+            cameraFocusRef.current.cardCloseup = undefined;
             store.setBanner(
               refSeq.inBox ? 'PENALTY KICK!' : 'FREE KICK!',
               isUserSetPiece ? '방향키로 조준 후 D/S/A 키로 킥하세요!' : '상대 팀 세트피스 준비 중...'
             );
           }
         }
+        cameraFocusRef.current.cardCloseup = refFoulSeqRef.current
+          ? {
+              active: refSeq.verdict !== 'warning' || refSeq.stage === 'verdict',
+              refX: ref.x,
+              refZ: ref.z,
+              offX: ox,
+              offZ: oz,
+              isVerdict: refSeq.stage === 'verdict',
+            }
+          : undefined;
         cameraFocusRef.current.ballX = (ref.x + ox) * 0.5;
         cameraFocusRef.current.ballY = 1.2;
         cameraFocusRef.current.ballZ = (ref.z + oz) * 0.5;
         return;
       }
+      cameraFocusRef.current.cardCloseup = undefined;
 
       // On User OR Online Guest Kickoff, NEVER auto-skip — attacker MUST deliberately pass to a teammate!
       if (!((isUserSetPiece || isGuestSetPiece) && spType === 'kickoff')) {
@@ -3835,6 +4165,52 @@ export const MatchEngine: React.FC = () => {
     if (woodworkCooldownRef.current > 0) {
       woodworkCooldownRef.current = Math.max(0, woodworkCooldownRef.current - dt);
     }
+    if (saveReplayCooldownRef.current > 0) {
+      saveReplayCooldownRef.current = Math.max(0, saveReplayCooldownRef.current - dt);
+    }
+    cameraFocusRef.current.cardCloseup = undefined;
+
+    // Trigger Instant Short Super Save Slow-Mo Replay (~0.42s after the physical GK save!)
+    if (pendingSaveReplayRef.current && !isOnlinePvP && !isRefereeMode) {
+      pendingSaveReplayRef.current.timer -= dt;
+      if (pendingSaveReplayRef.current.timer <= 0) {
+        const pending = pendingSaveReplayRef.current;
+        pendingSaveReplayRef.current = null;
+        if (replayBufferRef.current.length >= 10) {
+          const curP = body.translation();
+          const curV = body.linvel();
+          saveResumeStateRef.current = {
+            resumeMode: 'playing',
+            ballPos: [curP.x, curP.y, curP.z],
+            ballVel: [curV.x, curV.y, curV.z],
+            ballSpin: { ...ballSpinRef.current },
+            carrierId: carrierIdRef.current,
+            players: players.map((pl) => ({
+              x: pl.x,
+              y: pl.y,
+              z: pl.z,
+              vx: pl.vx,
+              vz: pl.vz,
+              rotY: pl.rotY,
+              anim: pl.anim as AnimationState,
+            })),
+          };
+          activeReplayFramesRef.current = replayBufferRef.current.slice(-48);
+          body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+          body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+          stadiumFx.replayKind = 'save';
+          stadiumFx.varOffsideActive = false;
+          stadiumFx.replaySpeed = 0.48;
+          cameraFocusRef.current.scoringTeam = pending.gkTeam === 'home' ? 'away' : 'home';
+          replayModeRef.current = true;
+          replayPlaybackTimerRef.current = 0;
+          store.setMatchPhase('goal-replay');
+          store.setReplayState(true, 0);
+          store.setBanner('🧤 SUPER SAVE REPLAY', `${pending.gkName} 결정적 슈퍼 세이브!`);
+          return;
+        }
+      }
+    }
 
     // Delayed Offside Flag Resolution (Realistic Assistant Referee keeps flag down until phase concludes!)
     if (pendingOffsideRef.current && !isRefereeMode) {
@@ -3847,12 +4223,43 @@ export const MatchEngine: React.FC = () => {
         po.delayTimer -= dt;
         if (po.delayTimer <= 0) {
           pendingOffsideRef.current = null;
+          pendingSaveReplayRef.current = null;
           footballAudio.playWhistle('long');
           store.updateStats((st) => ({
             ...st,
             homeOffsides: po.team === 'home' ? st.homeOffsides + 1 : st.homeOffsides,
             awayOffsides: po.team === 'away' ? st.awayOffsides + 1 : st.awayOffsides,
           }));
+          // Launch Semi-Automated 3D VAR Offside Line Sweep Replay showing defender/attacker body check!
+          if (!isOnlinePvP && po.offsideSnapshot) {
+            const snap = po.offsideSnapshot;
+            offsideReplayDataRef.current = {
+              ...snap,
+              playerName: po.playerName,
+              team: po.team,
+              spot: po.spot,
+            };
+            stadiumFx.replayKind = 'offside';
+            stadiumFx.varOffsideActive = true;
+            stadiumFx.varOffsideProgress = 0;
+            stadiumFx.varOffsideDefX = snap.defX;
+            stadiumFx.varOffsideDefZ = snap.defZ;
+            stadiumFx.varOffsideAttX = snap.attX;
+            stadiumFx.varOffsideAttZ = snap.attZ;
+            stadiumFx.varOffsideCm = snap.offsideCm;
+            stadiumFx.varOffsidePlayerName = po.playerName;
+            body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+            body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+            replayModeRef.current = true;
+            replayPlaybackTimerRef.current = 0;
+            store.setMatchPhase('goal-replay');
+            store.setReplayState(true, 0);
+            store.setBanner(
+              '🖥️ VAR 오프사이드 라인 판독',
+              `${po.playerName} · 최종 수비수 기준 +${snap.offsideCm}cm 오프사이드 확인`
+            );
+            return;
+          }
           const oppTeam = po.team === 'home' ? 'away' : 'home';
           store.setSetPiece('freekick', oppTeam, po.spot);
           store.setMatchPhase('set-piece');
@@ -4830,6 +5237,21 @@ export const MatchEngine: React.FC = () => {
                   : '🧤 GK 슈퍼 세이브!';
                 store.setBanner(saveBadge, `${getPlayerName(p.data, store.useRealNames)} 완벽한 선방!`);
                 bannerClearTimerRef.current = 1.3;
+                // Schedule instant short Super Save Replay showing ONLY this diving/high-speed save!
+                if (
+                  (isDiving || ballSpd >= 18) &&
+                  !isOnlinePvP &&
+                  !isRefereeMode &&
+                  saveReplayCooldownRef.current <= 0 &&
+                  !pendingSaveReplayRef.current
+                ) {
+                  pendingSaveReplayRef.current = {
+                    timer: 0.42,
+                    gkTeam: p.team,
+                    gkName: getPlayerName(p.data, store.useRealNames),
+                  };
+                  saveReplayCooldownRef.current = 12.0;
+                }
                 if (replayBufferRef.current.length > 12) {
                   const minSave = Math.max(
                     1,
@@ -5261,11 +5683,24 @@ export const MatchEngine: React.FC = () => {
             // Realistic Delayed Flag: let the play continue 1.35~2.0s instead of robotic instant whistle!
             // If they score during this window, VAR will dramatically disallow the goal!
             if (!pendingOffsideRef.current) {
+              const attAtKick = lp.offsideAttackers?.[p.id];
+              const offsideSnapshot =
+                lp.passFrame && attAtKick && lp.defX !== undefined && lp.defZ !== undefined
+                  ? {
+                      frame: lp.passFrame,
+                      defX: lp.defX,
+                      defZ: lp.defZ,
+                      attX: attAtKick.x,
+                      attZ: attAtKick.z,
+                      offsideCm: Math.max(5, Math.round(Math.abs(attAtKick.x - lp.defX) * 100)),
+                    }
+                  : undefined;
               pendingOffsideRef.current = {
                 team: p.team,
                 playerName: getPlayerName(p.data, store.useRealNames),
                 spot: [p.x, p.z],
                 delayTimer: 1.35 + Math.random() * 0.65,
+                offsideSnapshot,
               };
             }
           }
@@ -5549,6 +5984,7 @@ export const MatchEngine: React.FC = () => {
       }
 
       // 2-Stage VAR Goal Check — can dramatically CONFIRM or ❌ DISALLOW the goal!
+      pendingSaveReplayRef.current = null;
       const wasDelayedOffside = Boolean(
         pendingOffsideRef.current && pendingOffsideRef.current.team === bounds.scoringTeam
       );
@@ -5556,6 +5992,16 @@ export const MatchEngine: React.FC = () => {
         bounds.scoringTeam === 'home' ? HALF_LENGTH - 18 : -HALF_LENGTH + 18,
         0,
       ];
+      if (wasDelayedOffside && pendingOffsideRef.current?.offsideSnapshot) {
+        varOffsideDisallowedSnapRef.current = {
+          ...pendingOffsideRef.current.offsideSnapshot,
+          playerName: pendingOffsideRef.current.playerName,
+          team: pendingOffsideRef.current.team,
+          spot: offsideSpot,
+        };
+      } else {
+        varOffsideDisallowedSnapRef.current = null;
+      }
       pendingOffsideRef.current = null;
 
       const triggerVarGoalCheck =
@@ -5699,6 +6145,42 @@ export const MatchEngine: React.FC = () => {
       );
       return;
     } else if (bounds.kind === 'set-piece' && bounds.setPiece && bounds.restartTeam && bounds.spot) {
+      // If a GK fingertip Super Save just deflected the ball out for a corner/throw-in, replay ONLY the save first!
+      if (
+        pendingSaveReplayRef.current &&
+        !isOnlinePvP &&
+        !isRefereeMode &&
+        replayBufferRef.current.length >= 10
+      ) {
+        const pending = pendingSaveReplayRef.current;
+        pendingSaveReplayRef.current = null;
+        saveResumeStateRef.current = {
+          resumeMode: 'set-piece',
+          ballPos: [curBallPos.x, curBallPos.y, curBallPos.z],
+          ballVel: [0, 0, 0],
+          ballSpin: { curveY: 0, dipY: 0 },
+          carrierId: null,
+          players: [],
+          setPiece: {
+            type: bounds.setPiece,
+            restartTeam: bounds.restartTeam,
+            spot: bounds.spot,
+          },
+        };
+        activeReplayFramesRef.current = replayBufferRef.current.slice(-48);
+        body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+        body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+        stadiumFx.replayKind = 'save';
+        stadiumFx.varOffsideActive = false;
+        stadiumFx.replaySpeed = 0.48;
+        cameraFocusRef.current.scoringTeam = pending.gkTeam === 'home' ? 'away' : 'home';
+        replayModeRef.current = true;
+        replayPlaybackTimerRef.current = 0;
+        store.setMatchPhase('goal-replay');
+        store.setReplayState(true, 0);
+        store.setBanner('🧤 SUPER SAVE REPLAY', `${pending.gkName} 결정적 슈퍼 세이브!`);
+        return;
+      }
       footballAudio.playWhistle('short');
       const labelMap: Record<SetPieceType, string> = {
         none: '',

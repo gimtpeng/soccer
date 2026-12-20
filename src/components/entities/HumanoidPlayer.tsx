@@ -564,8 +564,8 @@ export const HumanoidPlayer: React.FC<HumanoidPlayerProps> = ({
           roughness: 0.3,
         });
         disposables.push(cMat);
-        refCardMesh = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.125, 0.008), cMat);
-        refCardMesh.position.set(0, 0.11, 0.02);
+        refCardMesh = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.155, 0.012), cMat);
+        refCardMesh.position.set(0, 0.13, 0.025);
         refCardMesh.visible = false;
         hr.add(refCardMesh);
       }

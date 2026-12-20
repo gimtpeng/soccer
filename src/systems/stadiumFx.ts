@@ -104,10 +104,21 @@ export const stadiumFx = {
   offsideLineX: 0,
   // Live In-Match Penalty Kick corner aim indicator (-1 left .. +1 right)
   pkAimNorm: 0,
-  // Live Goal Replay Speed & Camera Override + Hardware Gamepad Status
+  // Live Goal / Save / VAR Offside Replay Mode & Speed
+  replayKind: 'goal' as 'goal' | 'save' | 'offside',
   replaySpeed: 0.36,
   replayCamOverride: 'auto' as 'auto' | 'trajectory' | 'behind-gk' | 'low-turf',
   gamepadConnected: false,
+
+  // 3D Semi-Automated VAR Offside Line Check Replay (Blue defender wall -> Red attacker body sweep!)
+  varOffsideActive: false,
+  varOffsideProgress: 0, // 0..1
+  varOffsideDefX: 0,
+  varOffsideDefZ: 0,
+  varOffsideAttX: 0,
+  varOffsideAttZ: 0,
+  varOffsideCm: 0,
+  varOffsidePlayerName: '',
 };
 
 export function resetStadiumFx(isDerby = false, derbyName = ''): void {
@@ -117,6 +128,9 @@ export function resetStadiumFx(isDerby = false, derbyName = ''): void {
   stadiumFx.rightPostShake = 0;
   stadiumFx.isDerby = isDerby;
   stadiumFx.derbyName = derbyName;
+  stadiumFx.replayKind = 'goal';
+  stadiumFx.varOffsideActive = false;
+  stadiumFx.varOffsideProgress = 0;
   stadiumFx.crowdExcitement = isDerby ? 0.65 : 0.25;
   stadiumFx.crowdLeaveRatio = 0;
   stadiumFx.homeManagerAnim = 'direct';
