@@ -287,33 +287,38 @@ export function getBakedHeadLocalHairEntries(
     const flexes = new Float32Array(pos.count);
     const phases = new Float32Array(pos.count);
 
-    // Align clutch_hair bind skull (centered ~Y=1.72, Z=-0.014) onto wbfg_player_hi's 1.072x-scaled skull
-    // (bind world skull: Y=1.74..1.932, Z=-0.054..+0.175, X=±0.080..0.098)!
+    // Align clutch_hair bind skull snugly onto wbfg_player_hi's 1.072x-scaled skull
+    // (bind world skull: Y=1.720..1.932, Z=-0.053..+0.165 at forehead, X=±0.079 at temples).
+    // Every style's inner scalp sits flush on Y=1.932 (zero floating gap & zero skull poke-through!).
     const isBeard = obj.name === 'Hair_Beard';
     const isLong = obj.name === 'Hair_Long';
     const isBuns = obj.name === 'Hair_Buns';
     const isBuzzed = obj.name === 'Hair_Buzzed';
     const alignOffset = isBeard
-      ? new THREE.Vector3(0, 0.118, 0.082)
+      ? new THREE.Vector3(0, 0.112, 0.078)
       : isLong
-      ? new THREE.Vector3(0, 0.19, 0.078)
+      ? new THREE.Vector3(0, 0.165, 0.074)
       : isBuns
-      ? new THREE.Vector3(0, 0.186, 0.076)
+      ? new THREE.Vector3(0, 0.162, 0.074)
       : isBuzzed
-      ? new THREE.Vector3(0, 0.148, 0.076)
-      : new THREE.Vector3(0, 0.132, 0.076);
+      ? new THREE.Vector3(0, 0.122, 0.072)
+      : new THREE.Vector3(0, 0.105, 0.074);
 
     const scaleVec = isBeard
-      ? new THREE.Vector3(1.1, 1.09, 1.14)
+      ? new THREE.Vector3(1.08, 1.07, 1.12)
       : isLong
-      ? new THREE.Vector3(1.1, 1.12, 1.14)
+      ? new THREE.Vector3(1.06, 1.08, 1.1)
       : isBuns
-      ? new THREE.Vector3(1.08, 1.1, 1.12)
+      ? new THREE.Vector3(1.06, 1.07, 1.1)
       : isBuzzed
-      ? new THREE.Vector3(1.16, 1.14, 1.2)
-      : new THREE.Vector3(1.12, 1.12, 1.18);
+      ? new THREE.Vector3(1.14, 1.09, 1.18)
+      : new THREE.Vector3(1.08, 1.07, 1.15);
 
-    const pivot = new THREE.Vector3(0, 1.72, -0.014);
+    const pivot = isLong
+      ? new THREE.Vector3(0, 1.72, -0.02)
+      : isBuzzed
+      ? new THREE.Vector3(0, 1.72, -0.012)
+      : new THREE.Vector3(0, 1.72, -0.014);
     const v = new THREE.Vector3();
     for (let i = 0; i < pos.count; i++) {
       v.fromBufferAttribute(pos, i);
@@ -359,21 +364,21 @@ export function getBakedHeadLocalHairEntries(
     map.set(obj.name, { name: obj.name, geometry: geo, normalMap });
   });
 
-  // Synthesize modern pro footballer hairstyles in exact 1.072x world-space skull coordinates (Y ~ 1.84..1.99)!
+  // Synthesize modern pro footballer hairstyles anchored flush on the skull (outer crown Y ~ 1.945..1.968)!
   const parted = map.get('Hair_SimpleParted');
   if (parted && headBone) {
     const headMat = headBone.matrixWorld.clone();
     const wv = new THREE.Vector3();
 
-    // 1) Hair_HighFade: modern cropped high-volume top fade (tighter temples + crisp lofted crown!)
+    // 1) Hair_HighFade: modern cropped high-volume top fade (tight temples + crisp modest crown lift)
     const hfGeo = parted.geometry.clone();
     const hfPos = hfGeo.attributes.position as THREE.BufferAttribute;
     const hfFlex = hfGeo.attributes.aFlex as THREE.BufferAttribute;
     for (let i = 0; i < hfPos.count; i++) {
       wv.fromBufferAttribute(hfPos, i).applyMatrix4(headMat);
-      const highCrown = THREE.MathUtils.smoothstep(wv.y, 1.86, 1.97);
-      wv.x *= THREE.MathUtils.lerp(0.95, 1.03, highCrown);
-      wv.y += highCrown * 0.022;
+      const highCrown = THREE.MathUtils.smoothstep(wv.y, 1.88, 1.955);
+      wv.x *= THREE.MathUtils.lerp(0.96, 1.01, highCrown);
+      wv.y += highCrown * 0.011;
       wv.applyMatrix4(invHeadMat);
       hfPos.setXYZ(i, wv.x, wv.y, wv.z);
       hfFlex.setX(i, Math.min(1, hfFlex.getX(i) * 0.72));
@@ -383,55 +388,55 @@ export function getBakedHeadLocalHairEntries(
     hfGeo.computeVertexNormals();
     map.set('Hair_HighFade', { name: 'Hair_HighFade', geometry: hfGeo, normalMap: parted.normalMap });
 
-    // 2) Hair_SweptBack: sleek swept-back athletic flow with boosted dynamic fringe sway!
+    // 2) Hair_SweptBack: sleek swept-back athletic flow seated snugly on the crown
     const sbGeo = parted.geometry.clone();
     const sbPos = sbGeo.attributes.position as THREE.BufferAttribute;
     const sbFlex = sbGeo.attributes.aFlex as THREE.BufferAttribute;
     for (let i = 0; i < sbPos.count; i++) {
       wv.fromBufferAttribute(sbPos, i).applyMatrix4(headMat);
-      const topMask = THREE.MathUtils.smoothstep(wv.y, 1.84, 1.97);
-      wv.z -= topMask * 0.018;
-      wv.y += topMask * 0.015;
+      const topMask = THREE.MathUtils.smoothstep(wv.y, 1.87, 1.955);
+      wv.z -= topMask * 0.012;
+      wv.y += topMask * 0.007;
       wv.applyMatrix4(invHeadMat);
       sbPos.setXYZ(i, wv.x, wv.y, wv.z);
-      sbFlex.setX(i, Math.min(1, sbFlex.getX(i) * 1.25));
+      sbFlex.setX(i, Math.min(1, sbFlex.getX(i) * 1.2));
     }
     sbPos.needsUpdate = true;
     sbFlex.needsUpdate = true;
     sbGeo.computeVertexNormals();
     map.set('Hair_SweptBack', { name: 'Hair_SweptBack', geometry: sbGeo, normalMap: parted.normalMap });
 
-    // 3) Hair_Undercut: classic modern footballer undercut (tapered sides + fuller styled front quiff!)
+    // 3) Hair_Undercut: modern footballer undercut (tapered sides + subtle front quiff locked to forehead)
     const ucGeo = parted.geometry.clone();
     const ucPos = ucGeo.attributes.position as THREE.BufferAttribute;
     const ucFlex = ucGeo.attributes.aFlex as THREE.BufferAttribute;
     for (let i = 0; i < ucPos.count; i++) {
       wv.fromBufferAttribute(ucPos, i).applyMatrix4(headMat);
-      const topMask = THREE.MathUtils.smoothstep(wv.y, 1.87, 1.98);
-      const frontMask = THREE.MathUtils.smoothstep(wv.z, 0.06, 0.16);
-      wv.x *= THREE.MathUtils.lerp(0.94, 1.04, topMask);
-      wv.y += topMask * 0.016 + topMask * frontMask * 0.018;
-      wv.z += topMask * frontMask * 0.012;
+      const topMask = THREE.MathUtils.smoothstep(wv.y, 1.88, 1.955);
+      const frontMask = THREE.MathUtils.smoothstep(wv.z, 0.07, 0.16);
+      wv.x *= THREE.MathUtils.lerp(0.95, 1.02, topMask);
+      wv.y += topMask * 0.008 + topMask * frontMask * 0.009;
+      wv.z += topMask * frontMask * 0.007;
       wv.applyMatrix4(invHeadMat);
       ucPos.setXYZ(i, wv.x, wv.y, wv.z);
-      ucFlex.setX(i, Math.min(1, ucFlex.getX(i) * 0.95));
+      ucFlex.setX(i, Math.min(1, ucFlex.getX(i) * 0.92));
     }
     ucPos.needsUpdate = true;
     ucFlex.needsUpdate = true;
     ucGeo.computeVertexNormals();
     map.set('Hair_Undercut', { name: 'Hair_Undercut', geometry: ucGeo, normalMap: parted.normalMap });
 
-    // 4) Hair_CurlyTop: textured high-volume curly/afro-crop footballer style!
+    // 4) Hair_CurlyTop: textured curly/afro-crop crown seated firmly on scalp
     const ctGeo = parted.geometry.clone();
     const ctPos = ctGeo.attributes.position as THREE.BufferAttribute;
     const ctFlex = ctGeo.attributes.aFlex as THREE.BufferAttribute;
     for (let i = 0; i < ctPos.count; i++) {
       wv.fromBufferAttribute(ctPos, i).applyMatrix4(headMat);
-      const topMask = THREE.MathUtils.smoothstep(wv.y, 1.84, 1.97);
+      const topMask = THREE.MathUtils.smoothstep(wv.y, 1.87, 1.955);
       const ripple = Math.sin(wv.x * 95 + wv.z * 85) * Math.cos(wv.y * 90);
-      wv.x *= 1.0 + topMask * 0.075;
-      wv.y += topMask * (0.026 + ripple * 0.006);
-      wv.z += topMask * (ripple * 0.005);
+      wv.x *= 1.0 + topMask * 0.055;
+      wv.y += topMask * (0.014 + ripple * 0.004);
+      wv.z += topMask * (ripple * 0.004);
       wv.applyMatrix4(invHeadMat);
       ctPos.setXYZ(i, wv.x, wv.y, wv.z);
       ctFlex.setX(i, Math.min(1, ctFlex.getX(i) * 0.85));

@@ -147,11 +147,10 @@ export const HumanoidPlayer: React.FC<HumanoidPlayerProps> = ({
   const prevBodyYRef = useRef(0);
   const prevShirtOffRef = useRef(false);
 
-  // wbfg_player_hi.glb raw height is 1.802 * 1.072 = 1.932m -> calibrate to exact 1:1 real-world meters on the 105x68m FIFA pitch!
+  // wbfg_player_hi.glb raw height is 1.802 * 1.072 = 1.932m -> uniform height scaling keeps head & hair 100% locked at every player height!
   const GLB_RAW_HEIGHT_M = 1.932;
   const targetHeightM = Math.max(1.64, Math.min(2.04, heightCm / 100));
   const scaleY = targetHeightM / GLB_RAW_HEIGHT_M;
-  const widthScaleFactor = 1.8 / GLB_RAW_HEIGHT_M;
   const physique = useMemo(
     () => resolveAthletePhysique(heightCm, isGoalkeeper, isReferee, number),
     [heightCm, isGoalkeeper, isReferee, number]
@@ -993,8 +992,8 @@ export const HumanoidPlayer: React.FC<HumanoidPlayerProps> = ({
         </mesh>
       </group>
 
-      {/* Real 61-Bone Rigged Sculpted Human Athlete GLB + Physique Proportions + Flowing 3D Hair + Cloth Physics */}
-      <group ref={bodyRef} scale={[physique.scaleX * widthScaleFactor, scaleY, physique.scaleZ * widthScaleFactor]}>
+      {/* Real 61-Bone Rigged Sculpted Human Athlete GLB + Uniform Height Scaling so Head & Hair Fit Perfectly at All Heights */}
+      <group ref={bodyRef} scale={[physique.scaleX * scaleY, scaleY, physique.scaleZ * scaleY]}>
         <primitive object={inst.scene} />
       </group>
     </group>

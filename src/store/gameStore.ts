@@ -54,6 +54,16 @@ import {
 } from '../data/leagues';
 import { NATIONAL_CLUBS } from '../data/nationalTeams';
 import { footballAudio } from '../systems/audio/soundEffects';
+import {
+  AccountSession,
+  loadScopedJSON,
+  pushCloudSaveNow,
+  registerCloudBundleProvider,
+  saveScopedJSON,
+  setActiveAccountSession,
+} from '../systems/auth/accountSystem';
+
+const CUSTOM_CLUB_KEY = 'webkick3d_custom_club_v1';
 
 const PLAYER_CAREER_KEY = 'webkick3d_player_career_v1';
 const MANAGER_CAREER_KEY = 'webkick3d_manager_career_v1';
@@ -238,20 +248,11 @@ const initialRefScore = (): RefereeScoreState => ({
 });
 
 function loadJSON<T>(key: string): T | null {
-  try {
-    const raw = localStorage.getItem(key);
-    return raw ? (JSON.parse(raw) as T) : null;
-  } catch {
-    return null;
-  }
+  return loadScopedJSON<T>(key);
 }
 
 function saveJSON(key: string, val: unknown): void {
-  try {
-    localStorage.setItem(key, JSON.stringify(val));
-  } catch {
-    // ignore quota errors
-  }
+  saveScopedJSON(key, val);
 }
 
 function generateLeagueFixtures(leagueId: LeagueId): FixtureItem[] {
@@ -416,6 +417,11 @@ interface GameStoreState {
   activeIncident: RefereeIncident | null;
   refereeScore: RefereeScoreState;
   varReview: VarReviewState | null;
+
+  // Account Auth & Per-User Save Restoration
+  currentUser: AccountSession | null;
+  loginUser: (username: string, isGuest: boolean, cloudData?: Record<string, unknown> | null) => void;
+  logoutUser: () => void;
 
   // Career Saves
   playerCareer: PlayerCareerSave | null;
@@ -677,19 +683,96 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   refereeScore: initialRefScore(),
   varReview: null,
 
-  playerCareer: loadJSON<PlayerCareerSave>(PLAYER_CAREER_KEY),
-  managerCareer: loadJSON<ManagerCareerSave>(MANAGER_CAREER_KEY),
-  championsLeague: loadJSON<TournamentSave>(UCL_SAVE_KEY),
-  worldCup: loadJSON<TournamentSave>(WC_SAVE_KEY),
+  currentUser: null,
+  loginUser: (username, isGuest, cloudData) => {
+    setActiveAccountSession({ username, isGuest });
+    if (isGuest) {
+      set({
+        currentUser: { username, isGuest: true },
+        screen: 'home',
+        playerCareer: null,
+        managerCareer: null,
+        championsLeague: null,
+        worldCup: null,
+        customClub: null,
+        savedHighlights: [],
+        fcCoins: 150000,
+        fcVaultCards: [],
+        profileStats: defaultProfileStats(),
+        dailyMissions: createDefaultMissions(),
+        h2hRecords: {},
+        onlineRecord: defaultOnlineRecord(),
+      });
+      return;
+    }
+
+    const pick = <T,>(key: string, fallback: T): T => {
+      const localVal = loadJSON<T>(key);
+      if (localVal !== null && localVal !== undefined) return localVal;
+      if (cloudData && key in cloudData && cloudData[key] !== undefined && cloudData[key] !== null) {
+        const cv = cloudData[key] as T;
+        saveJSON(key, cv);
+        return cv;
+      }
+      return fallback;
+    };
+
+    const restoredCustomClub = pick<ClubData | null>(CUSTOM_CLUB_KEY, null);
+    if (restoredCustomClub) {
+      registerCustomClub(restoredCustomClub);
+    }
+
+    set({
+      currentUser: { username, isGuest: false },
+      screen: 'home',
+      playerCareer: pick<PlayerCareerSave | null>(PLAYER_CAREER_KEY, null),
+      managerCareer: pick<ManagerCareerSave | null>(MANAGER_CAREER_KEY, null),
+      championsLeague: pick<TournamentSave | null>(UCL_SAVE_KEY, null),
+      worldCup: pick<TournamentSave | null>(WC_SAVE_KEY, null),
+      customClub: restoredCustomClub,
+      savedHighlights: pick<SavedHighlightClip[]>(HIGHLIGHTS_KEY, []),
+      fcCoins: pick<number>(FC_COINS_KEY, 150000),
+      fcVaultCards: pick<FCVaultCard[]>(FC_VAULT_KEY, []),
+      profileStats: pick<ProfileLifetimeStats>(PROFILE_STATS_KEY, defaultProfileStats()),
+      dailyMissions: pick<DailyMissionItem[]>(DAILY_MISSIONS_KEY, createDefaultMissions()),
+      h2hRecords: pick<Record<string, HeadToHeadRecord>>(H2H_KEY, {}),
+      onlineRecord: pick<OnlinePvPRecord>(ONLINE_RECORD_KEY, defaultOnlineRecord()),
+    });
+  },
+  logoutUser: () => {
+    void pushCloudSaveNow();
+    setActiveAccountSession(null, null);
+    set({
+      currentUser: null,
+      screen: 'home',
+      playerCareer: null,
+      managerCareer: null,
+      championsLeague: null,
+      worldCup: null,
+      customClub: null,
+      savedHighlights: [],
+      fcCoins: 150000,
+      fcVaultCards: [],
+      profileStats: defaultProfileStats(),
+      dailyMissions: createDefaultMissions(),
+      h2hRecords: {},
+      onlineRecord: defaultOnlineRecord(),
+    });
+  },
+
+  playerCareer: null,
+  managerCareer: null,
+  championsLeague: null,
+  worldCup: null,
   trophyCeremony: null,
   customClub: loadSavedCustomClub(),
-  savedHighlights: loadJSON<SavedHighlightClip[]>(HIGHLIGHTS_KEY) ?? [],
-  fcCoins: loadJSON<number>(FC_COINS_KEY) ?? 150000,
-  fcVaultCards: loadJSON<FCVaultCard[]>(FC_VAULT_KEY) ?? [],
-  profileStats: loadJSON<ProfileLifetimeStats>(PROFILE_STATS_KEY) ?? defaultProfileStats(),
-  dailyMissions: loadJSON<DailyMissionItem[]>(DAILY_MISSIONS_KEY) ?? createDefaultMissions(),
-  h2hRecords: loadJSON<Record<string, HeadToHeadRecord>>(H2H_KEY) ?? {},
-  onlineRecord: loadJSON<OnlinePvPRecord>(ONLINE_RECORD_KEY) ?? defaultOnlineRecord(),
+  savedHighlights: [],
+  fcCoins: 150000,
+  fcVaultCards: [],
+  profileStats: defaultProfileStats(),
+  dailyMissions: createDefaultMissions(),
+  h2hRecords: {},
+  onlineRecord: defaultOnlineRecord(),
   recordOnlineResult: (myGoals, oppGoals) =>
     set((s) => {
       const prev = s.onlineRecord;
@@ -2242,6 +2325,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   // Custom Club & Saved Highlight Clip Actions
   saveCustomClub: (club) => {
     registerCustomClub(club);
+    saveJSON(CUSTOM_CLUB_KEY, club);
     set({ customClub: club });
   },
 
@@ -2427,4 +2511,22 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     set({ dailyMissions: fresh });
   },
 }));
+
+registerCloudBundleProvider(() => {
+  const s = useGameStore.getState();
+  return {
+    [PLAYER_CAREER_KEY]: s.playerCareer,
+    [MANAGER_CAREER_KEY]: s.managerCareer,
+    [UCL_SAVE_KEY]: s.championsLeague,
+    [WC_SAVE_KEY]: s.worldCup,
+    [CUSTOM_CLUB_KEY]: s.customClub,
+    [HIGHLIGHTS_KEY]: s.savedHighlights,
+    [FC_COINS_KEY]: s.fcCoins,
+    [FC_VAULT_KEY]: s.fcVaultCards,
+    [PROFILE_STATS_KEY]: s.profileStats,
+    [DAILY_MISSIONS_KEY]: s.dailyMissions,
+    [H2H_KEY]: s.h2hRecords,
+    [ONLINE_RECORD_KEY]: s.onlineRecord,
+  };
+});
 

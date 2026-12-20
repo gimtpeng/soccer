@@ -17,6 +17,7 @@ import { TrainingArenaMode } from './components/modes/TrainingArenaMode';
 import { OnlineMultiplayerMode } from './components/modes/OnlineMultiplayerMode';
 import { MatchScene } from './components/canvas/MatchScene';
 import { MatchHUD } from './components/ui/MatchHUD';
+import { LoginScreen } from './components/ui/LoginScreen';
 
 class AppErrorBoundary extends React.Component<
   { children: React.ReactNode },
@@ -66,6 +67,7 @@ class AppErrorBoundary extends React.Component<
 export default function App() {
   const screen = useGameStore((s) => s.screen);
   const setScreen = useGameStore((s) => s.setScreen);
+  const currentUser = useGameStore((s) => s.currentUser);
 
   // Wave 64: Support instant Online PvP Invite Deep-Link (`/?room=XXXX`)!
   useEffect(() => {
@@ -85,6 +87,9 @@ export default function App() {
 
   return (
     <AppErrorBoundary>
+      {!currentUser ? (
+        <LoginScreen />
+      ) : (
       <div className="h-screen w-screen overflow-hidden bg-[#070b12] text-white">
         {screen === 'home' && <HomeMenu />}
         {screen === 'kickoff-setup' && <KickOffSetup />}
@@ -110,6 +115,7 @@ export default function App() {
           </div>
         )}
       </div>
+      )}
     </AppErrorBoundary>
   );
 }

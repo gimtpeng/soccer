@@ -243,8 +243,20 @@ export const HomeMenu: React.FC = () => {
           </div>
         </div>
 
-        {/* Real / Virtual Name Flag Toggle + Superstar & 40-Trait Encyclopedia Button */}
+        {/* Account Badge + Real / Virtual Name Flag Toggle + Superstar & 40-Trait Encyclopedia Button */}
         <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-2 rounded-full border border-emerald-400/40 bg-emerald-500/15 px-3.5 py-1.5 text-xs font-black text-emerald-200">
+            <span>
+              👤 {useGameStore.getState().currentUser?.username ?? '게스트'}
+              {useGameStore.getState().currentUser?.isGuest ? ' (미저장)' : ''}
+            </span>
+            <button
+              onClick={() => useGameStore.getState().logoutUser()}
+              className="rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-black text-white transition hover:bg-rose-500"
+            >
+              로그아웃
+            </button>
+          </div>
           <button
             onClick={() => setScreen('online-multiplayer')}
             className="flex items-center gap-1.5 rounded-full border border-sky-400/50 bg-sky-500/15 px-3.5 py-2 text-xs font-black text-sky-200 transition hover:bg-sky-500/25"
