@@ -244,6 +244,13 @@ export type AnimationState =
   | 'advantage'
   | 'ref-warn'
   | 'skill'
+  | 'skill-ball-roll'
+  | 'skill-stepover'
+  | 'skill-elastico'
+  | 'skill-roulette'
+  | 'skill-heel-flick'
+  | 'skill-rainbow'
+  | 'skill-fake-shot'
   | 'overhead'
   | 'header'
   | 'trophy-lift'
@@ -458,6 +465,15 @@ export interface ReplayFrame {
   }>;
 }
 
+export type SkillMoveId =
+  | 'ball-roll'
+  | 'stepover'
+  | 'elastico'
+  | 'roulette'
+  | 'heel-flick'
+  | 'rainbow'
+  | 'fake-shot';
+
 export interface RuntimePlayer {
   id: string;
   data: PlayerData;
@@ -476,6 +492,12 @@ export interface RuntimePlayer {
   animTimer: number;
   slideTimer: number;
   skillTimer: number;
+  activeSkill?: SkillMoveId | null;
+  skillDuration?: number;
+  skillDirX?: number;
+  skillDirZ?: number;
+  skillSide?: 1 | -1;
+  skillTouchMask?: number;
   stunTimer: number;
   yellowCards: number;
   sentOff: boolean;

@@ -57,6 +57,13 @@ export const NET_ANIM_TABLE: AnimationState[] = [
   'confront',
   'whistle',
   'card',
+  'skill-ball-roll',
+  'skill-stepover',
+  'skill-elastico',
+  'skill-roulette',
+  'skill-heel-flick',
+  'skill-rainbow',
+  'skill-fake-shot',
 ];
 
 const ANIM_TO_IDX = new Map<AnimationState, number>(NET_ANIM_TABLE.map((a, i) => [a, i]));

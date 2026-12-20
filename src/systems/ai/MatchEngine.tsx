@@ -27,6 +27,7 @@ import {
   ReplayFrame,
   RuntimePlayer,
   SetPieceType,
+  SkillMoveId,
   TacticId,
 } from '../../types/game';
 import {
@@ -739,6 +740,8 @@ export const MatchEngine: React.FC = () => {
   ) => {
     const body = ballBodyRef.current;
     if (!body) return;
+    kicker.skillTimer = 0;
+    kicker.activeSkill = null;
     const attackDir: 1 | -1 = kicker.team === 'home' ? 1 : -1;
     let targetPos: { x: number; z: number } | null = null;
     let intendedMate: RuntimePlayer | null = null;
@@ -1650,7 +1653,7 @@ export const MatchEngine: React.FC = () => {
         return;
       }
 
-      // Fake Shot Cancel (press F or S while charging a shot!)
+      // Fake Shot Cancel (press F or S while charging a shot!) -> REAL Power-Shot Wind-Up + 90° Inside-Boot Chop!
       if (
         hasBall &&
         chargeStateRef.current.active &&
@@ -1660,19 +1663,34 @@ export const MatchEngine: React.FC = () => {
         chargeStateRef.current = { active: false, action: 'none', charge: 0 };
         const [ix, iz] = getInputVector();
         const len = Math.hypot(ix, iz);
-        const fx = len > 0.1 ? ix / len : Math.sin(controlled.rotY + 0.9);
-        const fz = len > 0.1 ? iz / len : Math.cos(controlled.rotY + 0.9);
-        controlled.vx = fx * 10.2;
-        controlled.vz = fz * 10.2;
-        controlled.rotY = Math.atan2(fx, fz);
-        controlled.anim = 'skill';
-        controlled.skillTimer = 0.42;
-        controlled.animTimer = 0.42;
-        setSkillCallout('🎭 FAKE SHOT CANCEL!');
-        // Stun nearby opposing defender momentarily!
+        const faceX = Math.sin(controlled.rotY);
+        const faceZ = Math.cos(controlled.rotY);
+        const fx = len > 0.1 ? ix / len : Math.sin(controlled.rotY + 1.15);
+        const fz = len > 0.1 ? iz / len : Math.cos(controlled.rotY + 1.15);
+        // Determine chop side (+1 = character's left, -1 = character's right)
+        const leftX = faceZ;
+        const leftZ = -faceX;
+        const chopSide: 1 | -1 = fx * leftX + fz * leftZ >= 0 ? 1 : -1;
+        controlled.activeSkill = 'fake-shot';
+        controlled.skillDuration = 0.5;
+        controlled.skillTimer = 0.5;
+        controlled.skillDirX = fx;
+        controlled.skillDirZ = fz;
+        controlled.skillSide = chopSide;
+        controlled.skillTouchMask = 0;
+        controlled.vx = faceX * 3.0;
+        controlled.vz = faceZ * 3.0;
+        controlled.anim = 'skill-fake-shot';
+        controlled.animTimer = 0.52;
+        setSkillCallout('🎭 페이크 슛 컷! (FAKE SHOT CHOP)');
+        // Freeze & wrong-foot nearby opposing defenders who bit on the shot wind-up!
         for (const opp of playersRef.current) {
-          if (opp.team !== controlled.team && Math.hypot(opp.x - controlled.x, opp.z - controlled.z) < 3.4) {
-            opp.stunTimer = 0.55;
+          if (opp.team !== controlled.team && Math.hypot(opp.x - controlled.x, opp.z - controlled.z) < 3.8) {
+            opp.stunTimer = 0.62;
+            opp.anim = 'disappointed';
+            opp.animTimer = 0.62;
+            opp.vx = faceX * 2.4;
+            opp.vz = faceZ * 2.4;
           }
         }
         return;
@@ -1730,10 +1748,10 @@ export const MatchEngine: React.FC = () => {
           else if (holdingZ) shotType = 'finesse';
           chargeStateRef.current = { active: true, action: shotType, charge: 0.2 };
         } else if (key === 'f' || (key === 'shift' && !chargeStateRef.current.active)) {
-          // 5 Distinct FC Online Named Skill Moves (Heel-to-Heel / Elastico / Stepover / Marseille Roulette / Ball Roll!)
+          // 7 REAL Physically-Choreographed 3D Skill Moves (Ball Roll / Stepover / Elastico / Marseille 360° / Heel-to-Heel / Rainbow Flick!)
           const isTrickster = hasTrait(controlled.traits, 'trickster');
           const isElastico = hasTrait(controlled.traits, 'elastico-king');
-          const stamCost = isTrickster || isElastico ? 4 : 8;
+          const stamCost = isTrickster || isElastico ? 4 : 7;
           if (controlled.skillTimer <= 0 && controlled.stamina > stamCost) {
             const [ix, iz] = getInputVector();
             const len = Math.hypot(ix, iz);
@@ -1742,44 +1760,88 @@ export const MatchEngine: React.FC = () => {
             const dx = len > 0.1 ? ix / len : faceX;
             const dz = len > 0.1 ? iz / len : faceZ;
             const dotForward = dx * faceX + dz * faceZ;
+            const leftX = faceZ;
+            const leftZ = -faceX;
+            const steerSide: 1 | -1 = len > 0.1 && dx * leftX + dz * leftZ < 0 ? -1 : 1;
 
+            let moveId: SkillMoveId = 'ball-roll';
             let moveName = '볼 롤';
             let moveIcon = '🎯';
-            if (keysRef.current.has('shift')) {
+            let skillDur = 0.46;
+
+            if (key === 'shift') {
+              moveId = 'heel-flick';
               moveName = '힐 투 힐 플릭';
               moveIcon = '⚡';
-            } else if (isElastico || (len > 0.1 && Math.abs(dotForward) < 0.45)) {
-              moveName = isElastico ? '엘라스티코' : '스텝오버 컷인';
-              moveIcon = '🌀';
-            } else if (len > 0.1 && dotForward < -0.35) {
+              skillDur = 0.48;
+            } else if (holdingQ || (isTrickster && dotForward >= 0.45 && !holdingZ && !holdingC)) {
+              moveId = 'rainbow';
+              moveName = '레인보우 플릭';
+              moveIcon = '🌈';
+              skillDur = 0.74;
+            } else if (holdingZ || (isElastico && !holdingC && dotForward > -0.35)) {
+              moveId = 'elastico';
+              moveName = '엘라스티코';
+              moveIcon = '⚡';
+              skillDur = 0.48;
+            } else if (holdingC || (len > 0.1 && dotForward < -0.35)) {
+              moveId = 'roulette';
               moveName = '마르세유 턴 (360°)';
               moveIcon = '🌪️';
-            } else if (isTrickster) {
-              moveName = '트릭스터 앵클 브레이커';
-              moveIcon = '🎩';
+              skillDur = 0.64;
+            } else if (len > 0.1 && Math.abs(dotForward) < 0.48) {
+              moveId = 'stepover';
+              moveName = '스텝오버 컷인';
+              moveIcon = '🌀';
+              skillDur = 0.58;
+            } else {
+              moveId = 'ball-roll';
+              moveName = '볼 롤';
+              moveIcon = '🎯';
+              skillDur = 0.46;
             }
 
-            const burstSpeed = isElastico ? 14.8 : isTrickster ? 13.8 : keysRef.current.has('shift') ? 13.2 : 11.8;
-            controlled.vx = dx * burstSpeed;
-            controlled.vz = dz * burstSpeed;
-            controlled.rotY = Math.atan2(dx, dz);
+            // Use player's current facing for in-place/pivot moves, or steered direction for exit burst!
+            const baseDirX = moveId === 'roulette' || moveId === 'stepover' || moveId === 'elastico' ? faceX : dx;
+            const baseDirZ = moveId === 'roulette' || moveId === 'stepover' || moveId === 'elastico' ? faceZ : dz;
+            const bLen = Math.hypot(baseDirX, baseDirZ) || 1;
+            const sDirX = baseDirX / bLen;
+            const sDirZ = baseDirZ / bLen;
+
+            controlled.activeSkill = moveId;
+            controlled.skillDuration = skillDur;
+            controlled.skillTimer = skillDur;
+            controlled.skillDirX = sDirX;
+            controlled.skillDirZ = sDirZ;
+            controlled.skillSide = steerSide;
+            controlled.skillTouchMask = 0;
+            controlled.rotY = Math.atan2(sDirX, sDirZ);
             controlled.stamina = Math.max(0, controlled.stamina - stamCost);
-            controlled.anim = 'skill';
-            controlled.skillTimer = isElastico ? 0.34 : isTrickster ? 0.54 : 0.45;
-            controlled.animTimer = isElastico ? 0.42 : isTrickster ? 0.54 : 0.45;
+            controlled.anim = `skill-${moveId}` as AnimationState;
+            controlled.animTimer = skillDur + 0.04;
+
             setSkillCallout(`${moveIcon} ${moveName}!`);
             broadcastCommentary.trigger('skill', {
               player: getPlayerName(controlled.data, store.useRealNames),
               skillName: moveName,
             });
-            const stunRadius = isTrickster ? 4.6 : isElastico ? 3.8 : 3.0;
-            const stunDur = isTrickster ? 0.92 : isElastico ? 0.72 : 0.5;
+
+            // Ankle-breaker reaction on nearby defenders (wrong-footed in the fake direction!)
+            const stunRadius = isTrickster || moveId === 'rainbow' ? 4.6 : isElastico || moveId === 'elastico' ? 4.0 : 3.3;
+            const stunDur = isTrickster || moveId === 'rainbow' ? 0.92 : moveId === 'elastico' || moveId === 'roulette' ? 0.74 : 0.56;
+            const fakeSideX = -sDirZ * steerSide;
+            const fakeSideZ = sDirX * steerSide;
             for (const opp of playersRef.current) {
               if (
                 opp.team !== controlled.team &&
                 Math.hypot(opp.x - controlled.x, opp.z - controlled.z) < stunRadius
               ) {
                 opp.stunTimer = stunDur;
+                opp.anim = 'disappointed';
+                opp.animTimer = stunDur;
+                // Wrong-foot defender slightly toward the fake side!
+                opp.vx = fakeSideX * 2.8;
+                opp.vz = fakeSideZ * 2.8;
               }
             }
           }
@@ -4733,7 +4795,13 @@ export const MatchEngine: React.FC = () => {
       }
 
       if (p.animTimer > 0) p.animTimer -= dt;
-      if (p.skillTimer > 0) p.skillTimer -= dt;
+      if (p.skillTimer > 0) {
+        p.skillTimer -= dt;
+        if (p.skillTimer <= 0) {
+          p.skillTimer = 0;
+          p.activeSkill = null;
+        }
+      }
       if (p.stunTimer > 0) p.stunTimer -= dt;
       if (p.runTimer > 0) {
         p.runTimer -= dt;
@@ -4836,11 +4904,136 @@ export const MatchEngine: React.FC = () => {
           }
         }
       } else if (p.skillTimer > 0) {
+        // TRUE MULTI-PHASE 3D SKILL MOVE BODY CHOREOGRAPHY + REAL BOOT-TAP AUDIO & TURF BURSTS!
+        const sk = p.activeSkill ?? 'ball-roll';
+        const dur = Math.max(0.25, p.skillDuration ?? 0.48);
+        const u = THREE.MathUtils.clamp(1 - p.skillTimer / dur, 0, 1);
+        const fx = p.skillDirX ?? Math.sin(p.rotY);
+        const fz = p.skillDirZ ?? Math.cos(p.rotY);
+        // Character's local LEFT (+1) and RIGHT (-1) basis perpendicular to facing direction
+        const leftX = fz;
+        const leftZ = -fx;
+        const mask = p.skillTouchMask ?? 0;
+
+        if (sk === 'ball-roll') {
+          // Glide forward & cleanly sidestep laterally to the left as sole rolls the ball across!
+          const latBoost = u >= 0.16 && u <= 0.88 ? 6.4 : 2.2;
+          p.vx = fx * 4.8 + leftX * latBoost;
+          p.vz = fz * 4.8 + leftZ * latBoost;
+          p.rotY = Math.atan2(fx, fz);
+          if (u >= 0.18 && (mask & 1) === 0) {
+            p.skillTouchMask = mask | 1;
+            footballAudio.playKick('pass');
+          }
+        } else if (sk === 'stepover') {
+          // Phase 1 (0..64%): Rhythmic feint while both legs scissor over ball -> Phase 2: Explosive diagonal exit burst!
+          if (u < 0.64) {
+            const sway = Math.sin((u / 0.64) * Math.PI * 2) * 1.9;
+            p.vx = fx * 3.4 + leftX * sway;
+            p.vz = fz * 3.4 + leftZ * sway;
+            p.rotY = Math.atan2(fx, fz);
+          } else {
+            const exitX = fx * 0.82 - leftX * 0.57;
+            const exitZ = fz * 0.82 - leftZ * 0.57;
+            p.vx = exitX * 13.8;
+            p.vz = exitZ * 13.8;
+            p.rotY = Math.atan2(exitX, exitZ);
+            if ((mask & 1) === 0) {
+              p.skillTouchMask = mask | 1;
+              footballAudio.playKick('pass');
+              triggerTurfBurst(p.x, 0.05, p.z, 'kick', exitX, exitZ);
+            }
+          }
+        } else if (sk === 'elastico') {
+          // Touch 1 (0..46%): Fake sharply OUTWARD right -> Touch 2 (46..100%): Explode violently INWARD left!
+          if (u < 0.46) {
+            p.vx = fx * 4.6 - leftX * 4.2;
+            p.vz = fz * 4.6 - leftZ * 4.2;
+            p.rotY = Math.atan2(fx, fz);
+            if (u >= 0.08 && (mask & 1) === 0) {
+              p.skillTouchMask = mask | 1;
+              footballAudio.playKick('pass');
+            }
+          } else {
+            const cutX = fx * 0.86 + leftX * 0.51;
+            const cutZ = fz * 0.86 + leftZ * 0.51;
+            p.vx = cutX * 14.4;
+            p.vz = cutZ * 14.4;
+            p.rotY = Math.atan2(cutX, cutZ);
+            if ((mask & 2) === 0) {
+              p.skillTouchMask = mask | 2;
+              footballAudio.playKick('pass');
+              triggerTurfBurst(p.x, 0.05, p.z, 'kick', cutX, cutZ);
+            }
+          }
+        } else if (sk === 'roulette') {
+          // 360° Zidane Marseille Pirouette: smooth forward S-curve glide while body spins full 360°!
+          const curveLat = Math.sin(u * Math.PI * 2) * 2.8;
+          const fwdSpd = u > 0.78 ? 12.2 : 8.2;
+          p.vx = fx * fwdSpd + leftX * curveLat;
+          p.vz = fz * fwdSpd + leftZ * curveLat;
+          p.rotY = Math.atan2(fx, fz);
+          if (u >= 0.1 && (mask & 1) === 0) {
+            p.skillTouchMask = mask | 1;
+            footballAudio.playKick('pass');
+          }
+          if (u >= 0.48 && (mask & 2) === 0) {
+            p.skillTouchMask = mask | 2;
+            footballAudio.playKick('pass');
+            triggerTurfBurst(p.x, 0.05, p.z, 'kick', fx, fz);
+          }
+        } else if (sk === 'heel-flick') {
+          // Phase 1 (0..34%): Tight hop & heel back-tap -> Phase 2: Explosive sprint knock-on burst!
+          const fwdSpd = u < 0.34 ? 5.2 : 14.6;
+          p.vx = fx * fwdSpd;
+          p.vz = fz * fwdSpd;
+          p.rotY = Math.atan2(fx, fz);
+          if (u >= 0.08 && (mask & 1) === 0) {
+            p.skillTouchMask = mask | 1;
+            footballAudio.playKick('pass');
+          }
+          if (u >= 0.34 && (mask & 2) === 0) {
+            p.skillTouchMask = mask | 2;
+            footballAudio.playKick('pass');
+            triggerTurfBurst(p.x, 0.05, p.z, 'kick', fx, fz);
+          }
+        } else if (sk === 'rainbow') {
+          // Phase 1 (0..30%): Slow crouch to clamp ball between heels -> Phase 2: Sprint forward underneath overhead rainbow arc!
+          const fwdSpd = u < 0.3 ? 3.5 : 11.4;
+          p.vx = fx * fwdSpd;
+          p.vz = fz * fwdSpd;
+          p.rotY = Math.atan2(fx, fz);
+          if (u >= 0.3 && (mask & 1) === 0) {
+            p.skillTouchMask = mask | 1;
+            footballAudio.playKick('chip');
+            triggerTurfBurst(p.x, 0.05, p.z, 'kick', fx, fz);
+          }
+          if (u >= 0.93 && (mask & 2) === 0) {
+            p.skillTouchMask = mask | 2;
+            footballAudio.playKick('pass');
+          }
+        } else if (sk === 'fake-shot') {
+          // Phase 1 (0..42%): Plant & fake power-shot wind-up -> Phase 2: Explosive 90° lateral inside-boot chop!
+          if (u < 0.42) {
+            p.vx *= 1 - dt * 4.5;
+            p.vz *= 1 - dt * 4.5;
+          } else {
+            p.vx = fx * 12.2;
+            p.vz = fz * 12.2;
+            p.rotY = Math.atan2(fx, fz);
+            if ((mask & 1) === 0) {
+              p.skillTouchMask = mask | 1;
+              footballAudio.playKick('pass');
+              triggerTurfBurst(p.x, 0.05, p.z, 'kick', fx, fz);
+            }
+          }
+        } else {
+          p.vx *= 1 - dt * 1.4;
+          p.vz *= 1 - dt * 1.4;
+        }
         p.x += p.vx * dt;
         p.z += p.vz * dt;
-        p.vx *= 1 - dt * 1.4;
-        p.vz *= 1 - dt * 1.4;
-        p.anim = 'skill';
+        p.anim = (`skill-${sk}`) as AnimationState;
       } else if (p.stunTimer > 0) {
         p.vx *= 0.85;
         p.vz *= 0.85;
@@ -5011,10 +5204,17 @@ export const MatchEngine: React.FC = () => {
         }
         if (onlineRuntime.guestPendingSkill && gCarry) {
           onlineRuntime.guestPendingSkill = false;
-          p.anim = 'skill';
-          p.animTimer = 0.42;
-          p.vx *= 1.28;
-          p.vz *= 1.28;
+          const gFx = Math.sin(p.rotY);
+          const gFz = Math.cos(p.rotY);
+          p.activeSkill = 'elastico';
+          p.skillDuration = 0.48;
+          p.skillTimer = 0.48;
+          p.skillDirX = gFx;
+          p.skillDirZ = gFz;
+          p.skillSide = 1;
+          p.skillTouchMask = 0;
+          p.anim = 'skill-elastico';
+          p.animTimer = 0.52;
         }
       } else {
         const slots =
@@ -5365,6 +5565,7 @@ export const MatchEngine: React.FC = () => {
               currentCarrier &&
               currentCarrier.team !== p.team &&
               Math.hypot(p.x - bPos.x, p.z - bPos.z) < 1.65 &&
+              bPos.y < 1.05 &&
               runAiDecision &&
               Math.random() < diffProfile.tackleChance + (p.team === activeAiTeam ? opponentAggressionRef.current * 0.45 : 0)
             ) {
@@ -5863,22 +6064,172 @@ export const MatchEngine: React.FC = () => {
       }
     }
 
-    // DRIBBLE ATTACHMENT
+    // DRIBBLE ATTACHMENT (with REAL 3D Skill Move Ball Physics & Choreography!)
     const activeCarrier = players.find((p) => p.id === carrierIdRef.current);
     if (activeCarrier && !activeCarrier.sentOff) {
-      const fx = Math.sin(activeCarrier.rotY);
-      const fz = Math.cos(activeCarrier.rotY);
-      const dribbleDist = 0.56 + Math.min(0.24, Math.hypot(activeCarrier.vx, activeCarrier.vz) * 0.022);
-      body.setTranslation(
-        {
-          x: activeCarrier.x + fx * dribbleDist,
-          y: BALL_RADIUS + 0.01,
-          z: activeCarrier.z + fz * dribbleDist,
-        },
-        true
-      );
-      body.setLinvel({ x: activeCarrier.vx, y: 0, z: activeCarrier.vz }, true);
-      body.setAngvel({ x: activeCarrier.vz * 3.5, y: 0, z: -activeCarrier.vx * 3.5 }, true);
+      if (activeCarrier.skillTimer > 0 && activeCarrier.activeSkill) {
+        const sk = activeCarrier.activeSkill;
+        const dur = Math.max(0.25, activeCarrier.skillDuration ?? 0.48);
+        const u = THREE.MathUtils.clamp(1 - activeCarrier.skillTimer / dur, 0, 1);
+        const sfx = activeCarrier.skillDirX ?? Math.sin(activeCarrier.rotY);
+        const sfz = activeCarrier.skillDirZ ?? Math.cos(activeCarrier.rotY);
+        const leftX = sfz;
+        const leftZ = -sfx;
+
+        let fwd = 0.6;
+        let lat = 0; // + = character's LEFT, - = character's RIGHT
+        let ballY = BALL_RADIUS + 0.01;
+        let spinX = activeCarrier.vz * 3.5;
+        let spinY = 0;
+        let spinZ = -activeCarrier.vx * 3.5;
+
+        if (sk === 'ball-roll') {
+          // Ball rolls smoothly laterally 1.05m across sole from right to left!
+          if (u < 0.16) {
+            fwd = 0.56;
+            lat = -0.22;
+          } else if (u < 0.84) {
+            const k = (u - 0.16) / 0.68;
+            fwd = THREE.MathUtils.lerp(0.56, 0.7, k);
+            lat = THREE.MathUtils.lerp(-0.22, 0.85, k);
+            spinX = leftZ * 12;
+            spinZ = -leftX * 12;
+          } else {
+            const k = (u - 0.84) / 0.16;
+            fwd = THREE.MathUtils.lerp(0.7, 0.65, k);
+            lat = THREE.MathUtils.lerp(0.85, 0.22, k);
+          }
+        } else if (sk === 'stepover') {
+          // Ball sits right under scissoring legs (0..62%), then sharply pushed diagonally right-forward!
+          if (u < 0.62) {
+            fwd = 0.62;
+            lat = 0;
+            spinX = 0;
+            spinZ = 0;
+          } else {
+            const k = (u - 0.62) / 0.38;
+            fwd = THREE.MathUtils.lerp(0.62, 1.18, Math.sin(k * Math.PI * 0.65));
+            lat = THREE.MathUtils.lerp(0, -0.52, k);
+            spinX = sfz * 11;
+            spinZ = -sfx * 11;
+          }
+        } else if (sk === 'elastico') {
+          // Touch 1: Outside right boot whips ball OUTWARD right (-0.78m) -> Touch 2: Inside boot snaps violently INWARD left (+0.76m)!
+          if (u < 0.46) {
+            const k = THREE.MathUtils.smoothstep(u, 0.04, 0.44);
+            fwd = THREE.MathUtils.lerp(0.55, 0.84, k);
+            lat = THREE.MathUtils.lerp(-0.08, -0.78, k);
+            spinY = -9;
+          } else {
+            const k = THREE.MathUtils.smoothstep(u, 0.46, 0.92);
+            fwd = THREE.MathUtils.lerp(0.84, 1.16, k);
+            lat = THREE.MathUtils.lerp(-0.78, 0.72, k);
+            spinY = 14;
+            spinX = leftZ * 10;
+            spinZ = -leftX * 10;
+          }
+        } else if (sk === 'roulette') {
+          // 360° Marseille Roulette: right sole pulls ball tight under pivot -> left sole drags around circularly -> clean forward push!
+          if (u < 0.46) {
+            const k = u / 0.46;
+            fwd = THREE.MathUtils.lerp(0.6, 0.12, k);
+            lat = THREE.MathUtils.lerp(-0.1, -0.36, k);
+            spinY = 11;
+          } else if (u < 0.88) {
+            const k = (u - 0.46) / 0.42;
+            fwd = THREE.MathUtils.lerp(0.12, 0.82, k);
+            lat = THREE.MathUtils.lerp(-0.36, 0.3, k);
+            spinY = 11;
+          } else {
+            const k = (u - 0.88) / 0.12;
+            fwd = THREE.MathUtils.lerp(0.82, 0.92, k);
+            lat = THREE.MathUtils.lerp(0.3, 0.04, k);
+          }
+        } else if (sk === 'heel-flick') {
+          // Touch 1: Front heel taps ball back to trailing foot -> Touch 2: Explosive 1.75m forward knock-on with mini hop!
+          if (u < 0.34) {
+            const k = u / 0.34;
+            fwd = THREE.MathUtils.lerp(0.6, 0.06, k);
+            lat = THREE.MathUtils.lerp(-0.1, 0.12, k);
+            spinX = -sfz * 8;
+            spinZ = sfx * 8;
+          } else {
+            const k = (u - 0.34) / 0.66;
+            // Shoots far ahead right on touch, then player sprints up onto it cleanly
+            fwd = 0.06 + Math.sin(k * Math.PI * 0.72) * 1.65 + k * 0.55;
+            lat = THREE.MathUtils.lerp(0.12, 0, k);
+            ballY = BALL_RADIUS + 0.01 + Math.sin(k * Math.PI) * 0.24;
+            spinX = sfz * 16;
+            spinZ = -sfx * 16;
+          }
+        } else if (sk === 'rainbow') {
+          // REAL 3D OVER-THE-HEAD RAINBOW FLICK ARC!
+          if (u < 0.3) {
+            const k = u / 0.3;
+            fwd = THREE.MathUtils.lerp(0.45, -0.22, k);
+            ballY = THREE.MathUtils.lerp(BALL_RADIUS + 0.01, 0.42, k);
+            spinX = -sfz * 10;
+            spinZ = sfx * 10;
+          } else {
+            const k = (u - 0.3) / 0.7;
+            // Clean overhead parabolic rainbow trajectory peaking at ~2.5m directly OVER player & defender!
+            fwd = THREE.MathUtils.lerp(-0.22, 1.38, k);
+            ballY = BALL_RADIUS + 0.01 + Math.sin(k * Math.PI) * 2.28 + (1 - k) * 0.28;
+            spinX = sfz * 22;
+            spinZ = -sfx * 22;
+          }
+        } else if (sk === 'fake-shot') {
+          // Ball stays planted during power-shot wind-up (0..42%) -> sharp 90° chop into exit direction!
+          if (u < 0.42) {
+            const pfx = Math.sin(activeCarrier.rotY);
+            const pfz = Math.cos(activeCarrier.rotY);
+            body.setTranslation(
+              {
+                x: activeCarrier.x + pfx * 0.58,
+                y: BALL_RADIUS + 0.01,
+                z: activeCarrier.z + pfz * 0.58,
+              },
+              true
+            );
+            body.setLinvel({ x: activeCarrier.vx, y: 0, z: activeCarrier.vz }, true);
+            body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+            fwd = -999; // already positioned
+          } else {
+            const k = (u - 0.42) / 0.58;
+            fwd = THREE.MathUtils.lerp(0.45, 0.95, k);
+            lat = Math.sin(k * Math.PI) * 0.28 * (activeCarrier.skillSide ?? 1);
+            spinX = sfz * 12;
+            spinZ = -sfx * 12;
+          }
+        }
+
+        if (fwd > -900) {
+          body.setTranslation(
+            {
+              x: activeCarrier.x + sfx * fwd + leftX * lat,
+              y: ballY,
+              z: activeCarrier.z + sfz * fwd + leftZ * lat,
+            },
+            true
+          );
+          body.setLinvel({ x: activeCarrier.vx, y: 0, z: activeCarrier.vz }, true);
+          body.setAngvel({ x: spinX, y: spinY, z: spinZ }, true);
+        }
+      } else {
+        const fx = Math.sin(activeCarrier.rotY);
+        const fz = Math.cos(activeCarrier.rotY);
+        const dribbleDist = 0.56 + Math.min(0.24, Math.hypot(activeCarrier.vx, activeCarrier.vz) * 0.022);
+        body.setTranslation(
+          {
+            x: activeCarrier.x + fx * dribbleDist,
+            y: BALL_RADIUS + 0.01,
+            z: activeCarrier.z + fz * dribbleDist,
+          },
+          true
+        );
+        body.setLinvel({ x: activeCarrier.vx, y: 0, z: activeCarrier.vz }, true);
+        body.setAngvel({ x: activeCarrier.vz * 3.5, y: 0, z: -activeCarrier.vx * 3.5 }, true);
+      }
     }
 
     // 30Hz REPLAY RING BUFFER

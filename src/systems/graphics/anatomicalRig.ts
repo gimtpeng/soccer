@@ -305,7 +305,14 @@ export function updateAnatomicalRig(
     anim === 'dive-right' ||
     anim === 'dive' ||
     anim === 'overhead' ||
-    anim === 'header';
+    anim === 'header' ||
+    anim === 'skill-ball-roll' ||
+    anim === 'skill-stepover' ||
+    anim === 'skill-elastico' ||
+    anim === 'skill-roulette' ||
+    anim === 'skill-heel-flick' ||
+    anim === 'skill-rainbow' ||
+    anim === 'skill-fake-shot';
 
   if (anim !== rig.lastAnim) {
     // Snapshot current pose into `fromQuat` & `fromBody` for butter-smooth Hermite cross-fade!
@@ -316,12 +323,16 @@ export function updateAnatomicalRig(
     rig.fromBody.bodyY = rig.currentBody.bodyY;
     rig.fromBody.bodyZ = rig.currentBody.bodyZ;
     rig.fromBody.tiltX = rig.currentBody.tiltX;
-    rig.fromBody.tiltY = rig.currentBody.tiltY;
+    // Wrap tiltY into [-PI, PI] so completing a 360° Marseille Roulette never un-spins backward on exit!
+    rig.fromBody.tiltY = Math.atan2(
+      Math.sin(rig.currentBody.tiltY),
+      Math.cos(rig.currentBody.tiltY)
+    );
     rig.fromBody.tiltZ = rig.currentBody.tiltZ;
     rig.lastAnim = anim;
     rig.actionTime = 0;
     rig.transitionTime = 0;
-    rig.transitionDuration = isFastAction ? 0.085 : 0.165;
+    rig.transitionDuration = isFastAction ? 0.075 : 0.165;
   } else {
     rig.actionTime += dt;
     rig.transitionTime = Math.min(rig.transitionDuration, rig.transitionTime + dt);
@@ -569,6 +580,329 @@ export function updateAnatomicalRig(
     uaRx = -0.2;
     uaRz = 0.08;
     laRx = -0.5;
+  } else if (anim === 'skill-ball-roll') {
+    // REAL BALL ROLL: Lift sole onto ball -> sweep laterally across front of body -> side-step into lane!
+    const p = THREE.MathUtils.clamp(t / 0.46, 0, 1);
+    const sweep = THREE.MathUtils.smoothstep(p, 0.16, 0.82);
+    const lift = Math.sin(THREE.MathUtils.clamp(p / 0.86, 0, 1) * Math.PI);
+    bodyY = -0.14 + lift * 0.05;
+    bodyX = THREE.MathUtils.lerp(-0.08, 0.18, sweep);
+    tiltZ = THREE.MathUtils.lerp(0.12, -0.22, sweep);
+    pelvisY = THREE.MathUtils.lerp(-0.22, 0.28, sweep);
+    spine1X = 0.22;
+    spine2X = 0.12;
+    spine1Z = THREE.MathUtils.lerp(-0.14, 0.16, sweep);
+    // Support left leg planted bent while shifting laterally
+    thLx = -0.34;
+    thLz = 0.16 + sweep * 0.16;
+    cfLx = 0.62;
+    ftLx = -0.12;
+    // Right sole sweeps laterally across the top of the ball!
+    thRx = -0.54 * lift - 0.18;
+    thRz = THREE.MathUtils.lerp(-0.34, 0.42, sweep);
+    thRy = THREE.MathUtils.lerp(0.15, -0.35, sweep);
+    cfRx = 0.68 - sweep * 0.22;
+    ftRx = 0.34 * lift; // Sole angled cleanly over ball!
+    uaLx = -0.22;
+    uaLz = -0.22;
+    laLx = -0.58;
+    uaRx = -0.15;
+    uaRz = 0.26;
+    laRx = -0.52;
+  } else if (anim === 'skill-stepover') {
+    // REAL DOUBLE STEPOVER SCISSOR: Right leg orbits ball -> Left leg orbits ball -> explosive outside cut!
+    const p = THREE.MathUtils.clamp(t / 0.58, 0, 1);
+    bodyY = -0.16;
+    spine1X = 0.26;
+    spine2X = 0.16;
+    if (p < 0.33) {
+      // Orbit 1: Right leg whips circularly OVER the ball (inside -> high front -> wide outside!)
+      const a = (p / 0.33) * Math.PI;
+      const s = Math.sin(a);
+      const c = Math.cos(a);
+      tiltZ = 0.24 * s;
+      spine1Z = 0.22 * s;
+      pelvisY = -0.28 * s;
+      thRx = -0.42 - s * 0.58;
+      thRz = -0.14 + c * 0.42; // sweeps inside (+0.28) -> outside (-0.56)!
+      cfRx = 0.55 + s * 0.62;
+      ftRx = 0.22;
+      thLx = -0.32;
+      thLz = 0.14;
+      cfLx = 0.58;
+      uaLx = -0.38 * s;
+      uaLz = -0.14;
+      laLx = -0.72;
+      uaRx = 0.22 * s;
+      uaRz = 0.22;
+      laRx = -0.62;
+    } else if (p < 0.66) {
+      // Orbit 2: Left leg immediately counters with opposite circular scissor OVER the ball!
+      const a = ((p - 0.33) / 0.33) * Math.PI;
+      const s = Math.sin(a);
+      const c = Math.cos(a);
+      tiltZ = -0.24 * s;
+      spine1Z = -0.22 * s;
+      pelvisY = 0.28 * s;
+      thLx = -0.42 - s * 0.58;
+      thLz = 0.14 - c * 0.42; // sweeps inside (-0.28) -> outside (+0.56)!
+      cfLx = 0.55 + s * 0.62;
+      ftLx = 0.22;
+      thRx = -0.32;
+      thRz = -0.14;
+      cfRx = 0.58;
+      uaRx = -0.38 * s;
+      uaRz = 0.14;
+      laRx = -0.72;
+      uaLx = 0.22 * s;
+      uaLz = -0.22;
+      laLx = -0.62;
+    } else {
+      // Exit burst: outside of right boot pushes ball diagonally & explodes forward!
+      const k = (p - 0.66) / 0.34;
+      tiltZ = -0.18 * (1 - k);
+      spine1X = 0.34;
+      pelvisY = 0.25 * (1 - k);
+      thRx = THREE.MathUtils.lerp(-0.72, 0.32, k);
+      thRz = THREE.MathUtils.lerp(-0.36, -0.05, k);
+      cfRx = THREE.MathUtils.lerp(0.28, 0.72, k);
+      thLx = THREE.MathUtils.lerp(0.22, -0.76, k);
+      cfLx = THREE.MathUtils.lerp(0.65, 0.22, k);
+      uaLx = -0.42;
+      uaLz = -0.35;
+      laLx = -0.82;
+      uaRx = 0.35;
+      uaRz = 0.35;
+      laRx = -0.82;
+    }
+  } else if (anim === 'skill-elastico') {
+    // REAL ELASTICO (FLIP-FLAP): Whip outside boot sharply OUTWARD -> split-second inside-boot snap INWARD!
+    const p = THREE.MathUtils.clamp(t / 0.48, 0, 1);
+    bodyY = -0.16;
+    spine1X = 0.26;
+    spine2X = 0.14;
+    if (p < 0.46) {
+      // Touch 1: Sell outward fake — outside of right boot whips far outward!
+      const k = THREE.MathUtils.smoothstep(p, 0.0, 0.44);
+      bodyX = -0.14 * k;
+      tiltZ = 0.28 * k;
+      spine1Z = 0.24 * k;
+      pelvisY = -0.34 * k;
+      thLx = -0.34;
+      thLz = 0.18;
+      cfLx = 0.64;
+      thRx = -0.44 - k * 0.36;
+      thRz = -0.06 - k * 0.52; // whips far outside!
+      thRy = 0.45 * k;         // outside of boot pushes ball outward
+      cfRx = 0.52 - k * 0.18;
+      ftRx = 0.24;
+      uaLx = -0.32;
+      uaLz = -0.12;
+      laLx = -0.68;
+      uaRx = 0.24;
+      uaRz = 0.18;
+      laRx = -0.62;
+    } else {
+      // Touch 2: Violent inward ankle snap — inside of same right boot whips ball back across!
+      const k = THREE.MathUtils.smoothstep(p, 0.46, 0.88);
+      bodyX = THREE.MathUtils.lerp(-0.14, 0.22, k);
+      tiltZ = THREE.MathUtils.lerp(0.28, -0.3, k);
+      spine1Z = THREE.MathUtils.lerp(0.24, -0.22, k);
+      pelvisY = THREE.MathUtils.lerp(-0.34, 0.46, k);
+      thLx = THREE.MathUtils.lerp(-0.34, 0.18, k);
+      thLz = 0.14;
+      cfLx = 0.58;
+      thRx = THREE.MathUtils.lerp(-0.8, -0.42, k);
+      thRz = THREE.MathUtils.lerp(-0.58, 0.46, k);  // whips violently inward!
+      thRy = THREE.MathUtils.lerp(0.45, -0.64, k);  // instep snaps inside!
+      cfRx = THREE.MathUtils.lerp(0.34, 0.58, k);
+      ftRx = -0.16;
+      uaLx = 0.26 * k;
+      uaLz = -0.24;
+      laLx = -0.75;
+      uaRx = -0.45 * k;
+      uaRz = 0.18;
+      laRx = -0.75;
+    }
+  } else if (anim === 'skill-roulette') {
+    // REAL MARSEILLE TURN (360° PIROUETTE): Full 2*PI body spin + right sole pull -> left sole drag around!
+    const p = THREE.MathUtils.clamp(t / 0.64, 0, 1);
+    const spin = THREE.MathUtils.smoothstep(p, 0.04, 0.92);
+    tiltY = spin * Math.PI * 2; // Genuine full 360-degree Zidane roulette spin!
+    bodyY = -0.12 + Math.sin(p * Math.PI) * 0.06;
+    spine1X = 0.24;
+    spine2X = 0.12;
+    tiltZ = Math.sin(p * Math.PI * 2) * 0.14;
+    if (p < 0.46) {
+      // First 180°: Right sole steps on ball and pulls it under pivot
+      const k = p / 0.46;
+      thRx = -0.58 * Math.sin(k * Math.PI) - 0.18;
+      thRz = -0.16;
+      cfRx = 0.72;
+      ftRx = 0.36;
+      thLx = -0.18;
+      cfLx = 0.38;
+    } else {
+      // Second 180°: Switch feet mid-spin — Left sole drags ball cleanly out the exit!
+      const k = (p - 0.46) / 0.54;
+      thLx = -0.62 * Math.sin(k * Math.PI) - 0.2;
+      thLz = 0.22;
+      cfLx = 0.66;
+      ftLx = 0.34;
+      thRx = -0.22;
+      cfRx = 0.42;
+    }
+    // Wide graceful balance arms during the 360° turn
+    uaLx = -0.22;
+    uaLz = -0.16;
+    laLx = -0.55;
+    uaRx = -0.22;
+    uaRz = 0.16;
+    laRx = -0.55;
+  } else if (anim === 'skill-heel-flick') {
+    // REAL HEEL-TO-HEEL FLICK: Front heel taps ball back -> trailing foot explosively knocks it ahead!
+    const p = THREE.MathUtils.clamp(t / 0.48, 0, 1);
+    if (p < 0.36) {
+      // Contact 1: Quick hop + right front heel kicks backward into trailing foot
+      const k = Math.sin((p / 0.36) * Math.PI);
+      bodyY = -0.06 + k * 0.15;
+      spine1X = 0.22;
+      thRx = THREE.MathUtils.lerp(-0.32, 0.56, k);
+      cfRx = 0.45 + k * 0.85;
+      ftRx = -0.22;
+      thLx = -0.28;
+      cfLx = 0.46;
+      uaLx = -0.35 * k;
+      uaLz = -0.28;
+      laLx = -0.7;
+      uaRx = 0.35 * k;
+      uaRz = 0.28;
+      laRx = -0.7;
+    } else {
+      // Contact 2: Left leg whips explosively forward knocking the ball 1.7m ahead -> sprint burst!
+      const k = (p - 0.36) / 0.64;
+      const kickPulse = Math.sin(Math.min(1, k * 1.45) * Math.PI);
+      bodyY = -0.1 + kickPulse * 0.08;
+      spine1X = 0.36;
+      spine2X = 0.22;
+      pelvisY = 0.26 * kickPulse;
+      thLx = THREE.MathUtils.lerp(0.24, -0.96, kickPulse);
+      cfLx = THREE.MathUtils.lerp(0.62, 0.16, kickPulse);
+      ftLx = 0.42 * kickPulse;
+      thRx = THREE.MathUtils.lerp(-0.22, 0.48, k);
+      cfRx = 0.55;
+      uaLx = 0.45 * kickPulse;
+      uaLz = -0.34;
+      laLx = -0.82;
+      uaRx = -0.55 * kickPulse;
+      uaRz = 0.34;
+      laRx = -0.82;
+    }
+  } else if (anim === 'skill-rainbow') {
+    // REAL RAINBOW FLICK: Crouch & clamp ball between heels -> explosive upward back-heel flick -> sprint looking up!
+    const p = THREE.MathUtils.clamp(t / 0.72, 0, 1);
+    if (p < 0.28) {
+      // Stage 1: Pinch ball tightly behind left heel & right instep
+      const k = THREE.MathUtils.smoothstep(p, 0, 0.28);
+      bodyY = -0.18 * k;
+      spine1X = 0.38 * k;
+      spine2X = 0.22 * k;
+      thLx = -0.36 * k;
+      cfLx = 0.72 * k + 0.15;
+      thRx = 0.26 * k;
+      cfRx = 1.15 * k + 0.2;
+      ftRx = 0.32;
+      uaLx = -0.35 * k;
+      uaLz = -0.18;
+      laLx = -0.55;
+      uaRx = -0.35 * k;
+      uaRz = 0.18;
+      laRx = -0.55;
+    } else if (p < 0.58) {
+      // Stage 2: Explosive jump + high heel flick launching ball over own head!
+      const k = Math.sin(((p - 0.28) / 0.30) * Math.PI);
+      bodyY = -0.06 + k * 0.26;
+      spine1X = 0.42;
+      spine2X = 0.26;
+      neckX = -0.25;
+      // Right heel whips sharply HIGH behind glutes to launch rainbow arc!
+      thRx = 0.68 * k + 0.18;
+      cfRx = 1.88 * k + 0.35;
+      ftRx = 0.45;
+      // Left leg drives off turf
+      thLx = -0.45 * k - 0.15;
+      cfLx = 0.42;
+      uaLx = -0.55 * k;
+      uaLz = -0.08;
+      laLx = -0.45;
+      uaRx = -0.55 * k;
+      uaRz = 0.08;
+      laRx = -0.45;
+    } else {
+      // Stage 3: Sprint underneath the rainbow arc looking UP toward the dropping ball!
+      const k = (p - 0.58) / 0.42;
+      const stride = Math.sin(k * Math.PI * 2.2);
+      bodyY = -0.08 + Math.abs(stride) * 0.05;
+      spine1X = 0.22;
+      neckX = -0.42; // Head tilted UP tracking the rainbow ball overhead!
+      headX = -0.36;
+      thLx = -0.52 + stride * 0.55;
+      cfLx = 0.55 + Math.max(0, -stride) * 0.5;
+      thRx = -0.52 - stride * 0.55;
+      cfRx = 0.55 + Math.max(0, stride) * 0.5;
+      uaLx = -0.35 - stride * 0.45;
+      uaLz = -0.38;
+      laLx = -0.85;
+      uaRx = -0.35 + stride * 0.45;
+      uaRz = 0.38;
+      laRx = -0.85;
+    }
+  } else if (anim === 'skill-fake-shot') {
+    // REAL FAKE SHOT CHOP: Full convincing power-shot backswing -> sudden abort & sharp 90° inside-boot chop!
+    const p = THREE.MathUtils.clamp(t / 0.5, 0, 1);
+    if (p < 0.42) {
+      // Phase 1: Indistinguishable full power-shot wind-up!
+      const k = THREE.MathUtils.smoothstep(p, 0, 0.4);
+      bodyX = 0.05 * k;
+      bodyY = -0.08 * k;
+      pelvisY = -0.34 * k;
+      pelvisZ = 0.14 * k;
+      spine1X = 0.08;
+      spine2Y = 0.4 * k;
+      thLx = -0.26;
+      cfLx = 0.48;
+      thRx = 0.94 * k; // Cocked ALL the way back like a real thunderbolt shot!
+      cfRx = 0.22 + 1.46 * k;
+      ftRx = 0.28;
+      uaLx = -0.48 * k;
+      uaLz = 0.08;
+      laLx = -0.52;
+      uaRx = 0.38 * k;
+      uaRz = 0.26;
+      laRx = -0.68;
+    } else {
+      // Phase 2: Sudden abort! Plant & sharply CHOP the ball 90° sideways with inside of boot!
+      const k = THREE.MathUtils.smoothstep(p, 0.42, 0.85);
+      bodyY = -0.18;
+      bodyX = 0.18 * k;
+      tiltZ = -0.28 * k;
+      pelvisY = THREE.MathUtils.lerp(-0.34, 0.44, k);
+      spine1X = 0.28;
+      spine2Y = THREE.MathUtils.lerp(0.4, -0.32, k);
+      thLx = -0.34;
+      cfLx = 0.62;
+      thRx = THREE.MathUtils.lerp(0.94, -0.32, k);
+      thRz = 0.48 * k;   // Chops sharply across front/behind standing foot!
+      thRy = -0.68 * k;  // Inside of boot squarely chops ball 90°!
+      cfRx = THREE.MathUtils.lerp(1.68, 0.56, k);
+      ftRx = -0.18;
+      uaLx = 0.25 * k;
+      uaLz = -0.24;
+      laLx = -0.72;
+      uaRx = -0.38 * k;
+      uaRz = 0.22;
+      laRx = -0.72;
+    }
   } else if (anim === 'skill') {
     // Agile FC Online Stepover / Elastico feint: rapid low knee feints & hip drop (NO rigid statue spin!)
     const p = t * 18.0;
