@@ -416,8 +416,12 @@ class WebKickMultiplayerClient {
   private getWsUrl(): string {
     const customUrl = (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_MP_WS_URL;
     if (customUrl) return customUrl;
-    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    return `${proto}//${window.location.host}/ws-multiplayer`;
+    const host = window.location.hostname;
+    if (host === 'localhost' || host === '127.0.0.1') {
+      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      return `${proto}//${window.location.host}/ws-multiplayer`;
+    }
+    return 'wss://soccer-ilq9.onrender.com/ws-multiplayer';
   }
 
   connect(): void {
