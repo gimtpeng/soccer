@@ -236,21 +236,9 @@ export function patchEyeGazeShader(
       .replace(
         '#include <common>',
         `#include <common>
-        uniform float uGazeX;
-        uniform float uGazeY;
-        uniform float uBlink;
-        uniform float uExprStrain;`
-      )
-      .replace(
-        '#include <begin_vertex>',
-        `#include <begin_vertex>
-        // 3D eyeball tracking + 120ms eyelid blink + fierce exertion squint during shots/tackles!
-        float eyeCenterY = 1.6775;
-        float lidClose = clamp(uBlink * 0.85 + uExprStrain * 0.22, 0.0, 0.90);
-        transformed.y = mix(transformed.y, eyeCenterY, lidClose);
-        transformed.x += uGazeX * 0.0026;
-        transformed.y += uGazeY * 0.0018;`
+        uniform float uBlink;`
       );
+    // Keep eye_decal meshes 100% locked inside their anatomical eye sockets (zero googly-eye vertex sliding!)
 
     shader.fragmentShader = shader.fragmentShader
       .replace(

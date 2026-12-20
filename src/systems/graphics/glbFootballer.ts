@@ -273,7 +273,7 @@ export function getBakedHeadLocalHairEntries(
   let foundExactIbm = false;
   playerBindScene.traverse((o) => {
     if (foundExactIbm) return;
-    if (o instanceof THREE.SkinnedMesh && o.name === 'player-01-body' && o.skeleton) {
+    if (o instanceof THREE.SkinnedMesh && o.skeleton) {
       const hIdx = o.skeleton.bones.findIndex((b) => b.name === 'head');
       if (hIdx >= 0 && o.skeleton.boneInverses[hIdx]) {
         toHeadLocal.copy(o.skeleton.boneInverses[hIdx]).multiply(o.bindMatrix);
@@ -317,8 +317,8 @@ export function getBakedHeadLocalHairEntries(
       : isBuns
       ? new THREE.Vector3(0, 0.038, 0.068)
       : isBuzzed
-      ? new THREE.Vector3(0, 0.002, 0.066)
-      : new THREE.Vector3(0, -0.008, 0.068); // Hair_SimpleParted
+      ? new THREE.Vector3(0, 0.01, 0.068)
+      : new THREE.Vector3(0, -0.006, 0.068); // Hair_SimpleParted
 
     const scaleVec = isBeard
       ? new THREE.Vector3(1.02, 1.01, 1.06)
@@ -327,8 +327,8 @@ export function getBakedHeadLocalHairEntries(
       : isBuns
       ? new THREE.Vector3(1.02, 1.01, 1.06)
       : isBuzzed
-      ? new THREE.Vector3(1.08, 1.02, 1.14)
-      : new THREE.Vector3(1.02, 1.0, 1.12); // Hair_SimpleParted
+      ? new THREE.Vector3(1.13, 1.06, 1.17)
+      : new THREE.Vector3(1.03, 1.01, 1.13); // Hair_SimpleParted
 
     const pivot = isLong
       ? new THREE.Vector3(0, 1.72, -0.026)

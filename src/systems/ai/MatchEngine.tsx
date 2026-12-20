@@ -4604,8 +4604,8 @@ export const MatchEngine: React.FC = () => {
             const chipOverHead = bPos.y > 2.15 && Math.abs(p.x - ownGoalX) > 4.8;
 
             const cornerRatio = Math.abs(bPos.z) / GOAL_HALF_WIDTH;
-            const isDeadCorner = cornerRatio > 0.85 && (bPos.y > 1.72 || bPos.y < 0.38);
-            const isOpenGoal = Math.abs(p.z - bPos.z) > 3.55;
+            const isDeadCorner = cornerRatio > 0.78 && (bPos.y > 1.55 || bPos.y < 0.48);
+            const isOpenGoal = Math.abs(p.z - bPos.z) > 3.25;
 
             if (distToBall < saveReach && bPos.y < GOAL_HEIGHT + 0.35 && !chipOverHead && !isOpenGoal) {
               const diveRight = (bPos.z - p.z) * (p.team === 'home' ? 1 : -1) >= 0;
@@ -4613,19 +4613,20 @@ export const MatchEngine: React.FC = () => {
               p.animTimer = 0.72;
               const ballSpd = Math.hypot(bVel.x, bVel.z);
 
-              // Base save chance is VERY HIGH (~94-99%) on non-corner shots; only extreme dead corners beat the keeper!
-              let saveChance = isDeadCorner ? 0.28 : cornerRatio > 0.72 ? 0.78 : 0.96;
-              if (ballSpd > 48) saveChance *= 0.84;
-              else if (ballSpd > 38) saveChance *= 0.92;
+              // Strong GK reflexes on central shots (~90%), while corners & hard power shots reward good finishing!
+              let saveChance = isDeadCorner ? 0.2 : cornerRatio > 0.64 ? 0.62 : 0.9;
+              if (ballSpd > 56) saveChance *= 0.58;
+              else if (ballSpd > 44) saveChance *= 0.76;
+              else if (ballSpd > 36) saveChance *= 0.88;
 
               // Apply GK Traits!
-              if (isReflexCat) saveChance += 0.1;
-              if (isSpiderGk) saveChance += 0.08;
-              if (isFarReach && cornerRatio > 0.65) saveChance += 0.14;
-              if (isFootwork && bPos.y < 0.75) saveChance += 0.18;
-              if (is1v1Wall && distBallToGoal < 12) saveChance += 0.15;
-              if (isPkStopper && isDeadCorner) saveChance += 0.16;
-              saveChance = Math.min(isDeadCorner ? 0.52 : 0.99, saveChance);
+              if (isReflexCat) saveChance += 0.08;
+              if (isSpiderGk) saveChance += 0.07;
+              if (isFarReach && cornerRatio > 0.62) saveChance += 0.11;
+              if (isFootwork && bPos.y < 0.75) saveChance += 0.14;
+              if (is1v1Wall && distBallToGoal < 12) saveChance += 0.12;
+              if (isPkStopper && isDeadCorner) saveChance += 0.12;
+              saveChance = Math.min(isDeadCorner ? 0.42 : 0.95, saveChance);
 
               if (Math.random() < saveChance) {
                 if (ballSpd < 25) {

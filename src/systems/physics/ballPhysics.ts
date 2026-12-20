@@ -244,7 +244,7 @@ export function computeKickSolution(params: {
   const fx = toGoalX / gLen;
   const fz = toGoalZ / gLen;
 
-  // 🔫 LASER SHOOTER: Direct shot right after receiving a Through Pass -> crisp fast strike (balanced!)
+  // 🔫 LASER SHOOTER: Direct shot right after receiving a Through Pass -> crisp fast strike
   if (
     hasLaserShooter &&
     isAfterThroughPass &&
@@ -254,13 +254,13 @@ export function computeKickSolution(params: {
       action === 'volley' ||
       action === 'finesse')
   ) {
-    const speed = (42 + p * 14) * shootFactor;
-    const distLift = Math.min(2.2, distToGoal * 0.055);
+    const speed = (54 + p * 18) * shootFactor;
+    const distLift = Math.min(2.3, distToGoal * 0.055);
     return {
       vx: fx * speed,
       vy: 1.2 + distLift + p * 1.1,
       vz: fz * speed,
-      spin: { curveY: 0, dipY: 3.6 },
+      spin: { curveY: 0, dipY: 4.5 },
       trailKind: 'laser',
       triggeredTrait: 'laser-shooter',
     };
@@ -376,13 +376,13 @@ export function computeKickSolution(params: {
     };
   }
 
-  // POWER SHOT (C + D / Shift + D) — Nerfed to realistic heavy strike speed (~38-52 m/s, fair vs pro GK!)
+  // POWER SHOT (C + D / Shift + D) — Punchy, satisfying heavy strike (~48-68 m/s, balanced vs pro GK!)
   if (action === 'power-shot') {
-    const rocketMult = hasTorpedo ? 1.1 : hasKnuckle ? 1.08 : 1.0;
-    const speed = (34 + p * 12) * shootFactor * rocketMult;
-    const distLift = Math.min(2.5, distToGoal * 0.055);
-    const vy = 1.5 + distLift + p * 1.4;
-    const dip = hasKnuckle ? 4.6 : hasTorpedo ? 3.8 : 2.8;
+    const rocketMult = hasTorpedo ? 1.16 : hasKnuckle ? 1.12 : 1.0;
+    const speed = (46 + p * 17) * shootFactor * rocketMult;
+    const distLift = Math.min(2.6, distToGoal * 0.058);
+    const vy = 1.5 + distLift + p * 1.5;
+    const dip = hasKnuckle ? 5.8 : hasTorpedo ? 4.8 : 3.6;
     return {
       vx: fx * speed,
       vy,
@@ -390,7 +390,7 @@ export function computeKickSolution(params: {
       spin: {
         curveY: 0,
         dipY: dip,
-        knuckleWobble: hasKnuckle ? 1.4 : 0.45,
+        knuckleWobble: hasKnuckle ? 1.8 : 0.6,
         wobblePhase: Math.random() * 6.28,
       },
       trailKind: hasTorpedo || hasKnuckle ? 'torpedo' : 'power',
@@ -400,8 +400,8 @@ export function computeKickSolution(params: {
 
   // LOW DRIVEN SHOT (X + D) — Enhanced by Low Driven Pro!
   if (action === 'low-driven') {
-    const ldBoost = hasLowDrivenPro ? 1.16 : hasTorpedo ? 1.08 : 1.0;
-    const speed = (30 + p * 11) * shootFactor * ldBoost;
+    const ldBoost = hasLowDrivenPro ? 1.22 : hasTorpedo ? 1.1 : 1.0;
+    const speed = (33 + p * 13) * shootFactor * ldBoost;
     return {
       vx: fx * speed,
       vy: 0.25 + p * 0.35,
@@ -412,10 +412,10 @@ export function computeKickSolution(params: {
     };
   }
 
-  // STANDARD SHOT (D) — balanced long-range Torpedo/Knuckleball
+  // STANDARD SHOT (D) — punchy long-range Torpedo/Knuckleball
   if ((hasTorpedo || hasKnuckle) && distToGoal >= 19 && p >= 0.45) {
-    const speed = (33 + p * 11) * shootFactor;
-    const vy = 1.8 + Math.min(2.2, distToGoal * 0.06) + p * 1.4;
+    const speed = (44 + p * 15) * shootFactor;
+    const vy = 1.8 + Math.min(2.4, distToGoal * 0.062) + p * 1.5;
     return {
       vx: fx * speed,
       vy,

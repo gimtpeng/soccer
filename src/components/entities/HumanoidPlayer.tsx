@@ -195,7 +195,6 @@ export const HumanoidPlayer: React.FC<HumanoidPlayerProps> = ({
       'Hair_Undercut',
       'Hair_SweptBack',
       'Hair_CurlyTop',
-      'Hair_Buzzed',
       'Hair_Long',
     ];
     const chosenHairKey = isReferee
