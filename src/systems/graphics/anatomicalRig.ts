@@ -306,6 +306,7 @@ export function updateAnatomicalRig(
     anim === 'dive' ||
     anim === 'overhead' ||
     anim === 'header' ||
+    anim === 'diving-header' ||
     anim === 'skill-ball-roll' ||
     anim === 'skill-stepover' ||
     anim === 'skill-elastico' ||
@@ -1100,6 +1101,45 @@ export function updateAnatomicalRig(
     }
 
     // ============================================================================
+    // 3D HORIZONTAL DIVING HEADER (`diving-header`)
+    // Explosive Superman forward launch -> crisp forehead snap -> cushioned turf roll!
+    // ============================================================================
+  } else if (anim === 'diving-header') {
+    const u = THREE.MathUtils.clamp(t / 0.7, 0, 1);
+    const launch = THREE.MathUtils.smoothstep(u, 0.0, 0.24);
+    const airborne = Math.sin(THREE.MathUtils.clamp(u / 0.72, 0, 1) * Math.PI);
+    const land = THREE.MathUtils.smoothstep(u, 0.62, 0.88);
+    const recover = THREE.MathUtils.smoothstep(u, 0.86, 1.0);
+
+    // Fly horizontally forward ~0.4m off turf, then drop cleanly onto grass & pop back up!
+    bodyY = airborne * 0.38 - land * (1 - recover) * 0.56;
+    bodyZ = (0.34 * launch + 0.16 * airborne) * (1 - recover * 0.6);
+    tiltX = (1.36 * launch - 0.28 * land) * (1 - recover * 0.82); // Full horizontal Superman forward dive!
+
+    // Neck & upper spine arch back on launch, then SNAP violently forward into the ball at u=0.35!
+    const headSnap = THREE.MathUtils.lerp(-0.42, 0.34, THREE.MathUtils.smoothstep(u, 0.24, 0.48));
+    spine1X = 0.18 * launch + headSnap * 0.35;
+    spine2X = 0.14 * launch + headSnap * 0.35;
+    neckX = headSnap * 0.65;
+    headX = headSnap * 0.6;
+
+    // Trailing aerodynamic legs stretched behind body during horizontal flight!
+    thLx = 0.28 * launch - 0.18 * land;
+    cfLx = 0.48 * launch + 0.45 * land;
+    ftLx = 0.35 * launch;
+    thRx = 0.42 * launch - 0.12 * land;
+    cfRx = 0.68 * launch + 0.35 * land;
+    ftRx = 0.38 * launch;
+
+    // Arms sweep back aerodynamically in flight, then swing forward to cushion turf landing!
+    uaLx = THREE.MathUtils.lerp(0.68 * launch, -0.82, land);
+    uaLz = THREE.MathUtils.lerp(-0.22, -0.32, land);
+    laLx = THREE.MathUtils.lerp(-0.42, -0.95, land);
+    uaRx = THREE.MathUtils.lerp(0.68 * launch, -0.82, land);
+    uaRz = THREE.MathUtils.lerp(0.22, 0.32, land);
+    laRx = THREE.MathUtils.lerp(-0.42, -0.95, land);
+
+    // ============================================================================
     // 3D ACROBATIC OVERHEAD BICYCLE KICK (`overhead`)
     // ============================================================================
   } else if (anim === 'overhead') {
@@ -1124,27 +1164,32 @@ export function updateAnatomicalRig(
 
     // ============================================================================
     // FULL-STRETCH GOALKEEPER DIVES (`dive-left`, `dive-right`, `dive`)
+    // Shorter GKs visually spring further horizontally & higher to compensate height!
     // ============================================================================
   } else if (anim === 'dive-left' || anim === 'dive-right' || anim === 'dive') {
     // Right-hand rule around +Z: negative Z-roll tilts +Y (head & outstretched hands) toward +X (LEFT)!
     const dir = anim === 'dive-left' ? 1 : -1;
-    const u = THREE.MathUtils.clamp(t / 0.72, 0, 1);
+    const scaleH = opts?.scaleY ?? 1.0;
+    const shortGkLeap = THREE.MathUtils.clamp((1.07 - scaleH) / 0.09, 0, 1.2);
+    const diveDur = 0.72 + shortGkLeap * 0.12;
+    const u = THREE.MathUtils.clamp(t / diveDur, 0, 1);
     const flight = Math.sin(u * Math.PI);
-    bodyY = -0.35 + flight * 0.62;
-    tiltZ = -dir * 1.38 * Math.min(1, u * 4.0) * (1 - THREE.MathUtils.smoothstep(u, 0.82, 1.0));
+    bodyX = dir * (0.24 + shortGkLeap * 0.36) * flight;
+    bodyY = -0.32 + flight * (0.64 + shortGkLeap * 0.24);
+    tiltZ = -dir * 1.42 * Math.min(1, u * 4.2) * (1 - THREE.MathUtils.smoothstep(u, 0.82, 1.0));
     tiltX = 0.12;
     // Both arms stretched fully overhead toward the top corner!
-    uaLx = -2.55;
-    uaLz = -0.18;
-    laLx = -0.12;
-    uaRx = -2.55;
-    uaRz = 0.18;
-    laRx = -0.12;
+    uaLx = -2.62;
+    uaLz = -0.14;
+    laLx = -0.08;
+    uaRx = -2.62;
+    uaRz = 0.14;
+    laRx = -0.08;
     // Aerodynamic trailing legs
-    thLx = 0.22;
-    cfLx = 0.52;
+    thLx = 0.24;
+    cfLx = 0.48;
     thRx = -0.12;
-    cfRx = 0.35;
+    cfRx = 0.32;
 
     // ============================================================================
     // FREE-KICK CROCODILE DRAUGHT WALL (`wall-draught`)

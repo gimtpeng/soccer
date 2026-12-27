@@ -1298,6 +1298,11 @@ export const MatchHUD: React.FC = () => {
                 style={{ width: `${Math.round(replayProgress * 100)}%` }}
               />
             </div>
+            {stadiumFx.replayKind !== 'offside' && (
+              <span className="font-mono text-[11px] font-black text-slate-300">
+                {`${Math.min(0, -2.0 + replayProgress * 2.0).toFixed(1)}s`}
+              </span>
+            )}
             <button
               onClick={requestSkipReplay}
               className="flex items-center gap-1 rounded-full bg-white/10 px-3 py-1 text-xs font-bold text-white hover:bg-white/20"
@@ -2090,7 +2095,7 @@ export const MatchHUD: React.FC = () => {
                 ['Z (홀드)', '애자일 정밀 드리블 (좁은 공간 고속 방향전환)'],
                 ['Z + D', '감아차기 (Finesse 마그누스 커브)'],
                 ['C + D (Shift+D)', '초강력 직선 파워슛 (어뢰슛 특성 시 어뢰탄 발사!)'],
-                ['공중볼 + D / S / A', '3D 점프 헤딩 슛 / 헤딩 패스 / 헤딩 클리어링'],
+                ['공중볼 + D / S / A', '3D 점프 헤딩 · 다이빙 헤더(크로스) / 헤딩 패스 / 클리어링'],
                 ['R → D (공중 C+D)', '볼 띄우기 후 3D 오버헤드 바이시클 킥 (아크로바틱!)'],
                 ['Q + D / X + D', '칩슛 (로빙 슛) / 땅볼 강슛'],
                 ['F (정면/측면/후진)', '실제 3D 개인기: 볼 롤 / 스텝오버 컷인 / 360° 마르세유 턴'],

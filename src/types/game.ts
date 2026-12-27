@@ -253,6 +253,7 @@ export type AnimationState =
   | 'skill-fake-shot'
   | 'overhead'
   | 'header'
+  | 'diving-header'
   | 'trophy-lift'
   | 'tired'
   | 'disappointed'

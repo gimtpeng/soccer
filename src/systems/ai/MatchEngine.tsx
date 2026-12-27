@@ -41,6 +41,7 @@ import {
   BallSpinState,
   computeKickSolution,
   computeMagnusForce,
+  GOAL_DEPTH,
   GOAL_HALF_WIDTH,
   GOAL_HEIGHT,
   HALF_LENGTH,
@@ -297,8 +298,13 @@ export const MatchEngine: React.FC = () => {
   const replayPlaybackTimerRef = useRef(0);
   const pendingSaveReplayRef = useRef<{
     timer: number;
+    saveTime: number;
     gkTeam: 'home' | 'away';
     gkName: string;
+  } | null>(null);
+  const goalNetTrapRef = useRef<{
+    side: 1 | -1;
+    postRecordTimer: number;
   } | null>(null);
   const saveReplayCooldownRef = useRef(0);
   const saveResumeStateRef = useRef<{
@@ -555,6 +561,7 @@ export const MatchEngine: React.FC = () => {
     varDisallowReasonRef.current = '';
     activeReplayFramesRef.current = [];
     pendingSaveReplayRef.current = null;
+    goalNetTrapRef.current = null;
     saveReplayCooldownRef.current = 0;
     saveResumeStateRef.current = null;
     offsideReplayDataRef.current = null;
@@ -736,6 +743,7 @@ export const MatchEngine: React.FC = () => {
       noOffside?: boolean;
       forcedTarget?: RuntimePlayer | null;
       forceAfterThroughPass?: boolean;
+      divingHeader?: boolean;
     }
   ) => {
     const body = ballBodyRef.current;
@@ -882,11 +890,16 @@ export const MatchEngine: React.FC = () => {
       setSkillCallout('💪 롱 스로인! (특성 발동)');
     } else if (action === 'header-shot') {
       footballAudio.playKick('header');
-      hitstopTimerRef.current = 0.034;
-      cameraFocusRef.current.shakeIntensity =
-        sol.triggeredTrait === 'cross-poacher' || sol.triggeredTrait === 'power-header' ? 0.92 : 0.55;
+      hitstopTimerRef.current = opts?.divingHeader ? 0.038 : 0.034;
+      cameraFocusRef.current.shakeIntensity = opts?.divingHeader
+        ? 0.98
+        : sol.triggeredTrait === 'cross-poacher' || sol.triggeredTrait === 'power-header'
+        ? 0.92
+        : 0.55;
       setSkillCallout(
-        sol.triggeredTrait === 'cross-poacher'
+        opts?.divingHeader
+          ? '🦅 환상적인 다이빙 헤더!! (DIVING HEADER!)'
+          : sol.triggeredTrait === 'cross-poacher'
           ? '🦅 크로스 포처 헤딩 피니시! (특성 발동)'
           : sol.triggeredTrait === 'power-header'
           ? '💥 파워 헤더 슛! (특성 발동)'
@@ -894,7 +907,7 @@ export const MatchEngine: React.FC = () => {
       );
     } else if (action === 'header-pass') {
       footballAudio.playKick('header');
-      setSkillCallout('🗣️ 헤딩 패스!');
+      setSkillCallout(opts?.divingHeader ? '🦅 다이빙 헤딩 패스!' : '🗣️ 헤딩 패스!');
     } else if (action === 'volley') {
       footballAudio.playKick('power');
       hitstopTimerRef.current = 0.036;
@@ -1206,22 +1219,37 @@ export const MatchEngine: React.FC = () => {
       sol.vz / len
     );
     const tiredJumpDrop = kicker.stamina < 30 ? 0.34 : kicker.stamina < 50 ? 0.14 : 0;
-    const spawnY =
-      action === 'header-shot' || action === 'header-pass'
-        ? Math.max(1.48, 1.95 - tiredJumpDrop)
-        : action === 'acrobatic-kick'
-        ? Math.max(1.28, 1.55 - tiredJumpDrop * 0.6)
-        : opts?.fromSetPiece
-        ? Math.max(BALL_RADIUS + 0.15, 0.45)
-        : Math.max(BALL_RADIUS + 0.06, 0.28);
+    const isDivingHdr = Boolean(opts?.divingHeader);
+    const curAirY = body.translation().y;
+    const spawnY = isDivingHdr
+      ? THREE.MathUtils.clamp(curAirY, 0.72, 1.48)
+      : action === 'header-shot' || action === 'header-pass'
+      ? Math.max(1.48, 1.95 - tiredJumpDrop)
+      : action === 'acrobatic-kick'
+      ? Math.max(1.28, 1.55 - tiredJumpDrop * 0.6)
+      : opts?.fromSetPiece
+      ? Math.max(BALL_RADIUS + 0.15, 0.45)
+      : Math.max(BALL_RADIUS + 0.06, 0.28);
+
+    // Diving Headers rifle downward cleanly with extra horizontal momentum + physical player dive lunge!
+    const launchVx = isDivingHdr ? sol.vx * 1.1 : sol.vx;
+    const launchVy = isDivingHdr ? Math.min(sol.vy, action === 'header-shot' ? 2.1 : 3.2) : sol.vy;
+    const launchVz = isDivingHdr ? sol.vz * 1.1 : sol.vz;
+    if (isDivingHdr) {
+      const dLen = Math.hypot(launchVx, launchVz) || 1;
+      kicker.vx = (launchVx / dLen) * 8.6;
+      kicker.vz = (launchVz / dLen) * 8.6;
+      kicker.dirtLevel = Math.min(1, (kicker.dirtLevel ?? 0) + 0.26);
+      triggerTurfBurst(kicker.x, 0.06, kicker.z, 'slide', launchVx / dLen, launchVz / dLen);
+    }
 
     body.setTranslation({ x: spawnX, y: spawnY, z: spawnZ }, true);
-    body.setLinvel({ x: sol.vx, y: sol.vy, z: sol.vz }, true);
+    body.setLinvel({ x: launchVx, y: launchVy, z: launchVz }, true);
     body.setAngvel(
       {
-        x: sol.vz * 0.55,
+        x: launchVz * 0.55,
         y: sol.spin.curveY,
-        z: -sol.vx * 0.55,
+        z: -launchVx * 0.55,
       },
       true
     );
@@ -1230,26 +1258,28 @@ export const MatchEngine: React.FC = () => {
     lastTouchPlayerRef.current = kicker;
     lastTouchTeamRef.current = kicker.team;
     kickLockoutRef.current = 0.26;
-    kicker.anim =
-      action === 'header-shot' || action === 'header-pass'
-        ? 'header'
-        : action === 'acrobatic-kick'
-        ? 'overhead'
-        : isPassType
-        ? 'pass-kick'
-        : 'kick';
+    kicker.anim = isDivingHdr
+      ? 'diving-header'
+      : action === 'header-shot' || action === 'header-pass'
+      ? 'header'
+      : action === 'acrobatic-kick'
+      ? 'overhead'
+      : isPassType
+      ? 'pass-kick'
+      : 'kick';
     if (action === 'through' || action === 'lob-through') {
       broadcastCommentary.trigger('through-pass', {
         player: getPlayerName(kicker.data, useGameStore.getState().useRealNames),
       });
     }
-    kicker.animTimer =
-      action === 'header-shot' || action === 'header-pass'
-        ? 0.55
-        : action === 'acrobatic-kick'
-        ? 0.62
-        : 0.36;
-    kicker.rotY = Math.atan2(sol.vx, sol.vz);
+    kicker.animTimer = isDivingHdr
+      ? 0.72
+      : action === 'header-shot' || action === 'header-pass'
+      ? 0.55
+      : action === 'acrobatic-kick'
+      ? 0.62
+      : 0.36;
+    kicker.rotY = Math.atan2(launchVx, launchVz);
     if (onlineRuntime.active && onlineRuntime.role === 'host') {
       multiplayerClient.sendMatchEvent({
         kind: 'kick',
@@ -1890,10 +1920,15 @@ export const MatchEngine: React.FC = () => {
         // Defensive / Loose Airborne Ball Controls (Header, Volley, Overhead Kick, Tackle!)
         if (key === 's') {
           const bp = ballBodyRef.current?.translation();
-          // Airborne Headed Pass when pressing S near a high ball!
-          if (bp && !carrierIdRef.current && bp.y >= 0.85 && Math.hypot(controlled.x - bp.x, controlled.z - bp.z) < 3.4) {
+          // Airborne Headed Pass / Diving Header Pass when pressing S near an airborne ball!
+          if (bp && !carrierIdRef.current && bp.y >= 0.62 && Math.hypot(controlled.x - bp.x, controlled.z - bp.z) < 3.4) {
+            const dAirS = Math.hypot(controlled.x - bp.x, controlled.z - bp.z);
             const [ix, iz] = getInputVector();
-            performKick(controlled, 'header-pass', 0.62, ix, iz, { spawnAtSpot: [bp.x, bp.z] });
+            const useDivePass = bp.y <= 1.55 && (dAirS >= 1.45 || bp.y <= 1.15);
+            performKick(controlled, 'header-pass', 0.68, ix, iz, {
+              spawnAtSpot: [bp.x, bp.z],
+              divingHeader: useDivePass,
+            });
             return;
           }
           if (store.matchConfig.mode !== 'player-career') {
@@ -2028,21 +2063,23 @@ export const MatchEngine: React.FC = () => {
             const hasAcro = hasTrait(controlled.traits, 'acrobatic');
             const hasHdr = hasTrait(controlled.traits, 'power-header');
             const hasPoacher = hasTrait(controlled.traits, 'cross-poacher');
-            // True physical body/head contact reach (no 5m telekinetic air headers!)
+            // True physical standing/jumping reach vs horizontal Diving Header stretch reach!
             const aerialReach = hasAcro ? 1.65 : hasPoacher ? 1.55 : hasHdr ? 1.48 : 1.35;
+            const divingHeaderReach = hasPoacher ? 3.35 : hasHdr ? 3.15 : 2.85;
 
             if (
               !carrierIdRef.current &&
-              dist < aerialReach &&
               bp.y <= 2.45 &&
-              (bp.y >= 0.34 || selfFlickTimerRef.current > 0)
+              ((dist < aerialReach && (bp.y >= 0.34 || selfFlickTimerRef.current > 0)) ||
+                (dist < divingHeaderReach && bp.y >= 0.56 && bp.y <= 1.72))
             ) {
               const [ix, iz] = getInputVector();
               // 1) R self-flick OR C/Shift/Q + D OR Acrobatic trait player on ANY airborne ball -> 3D ACROBATIC OVERHEAD BICYCLE KICK!
               if (
-                selfFlickTimerRef.current > 0 ||
-                holdingAcroKey ||
-                (hasAcro && bp.y >= 0.42 && (!hasHdr || bp.y < 1.65))
+                dist < aerialReach + 0.45 &&
+                (selfFlickTimerRef.current > 0 ||
+                  holdingAcroKey ||
+                  (hasAcro && bp.y >= 0.42 && (!hasHdr || bp.y < 1.65)))
               ) {
                 selfFlickTimerRef.current = 0;
                 performKick(controlled, 'acrobatic-kick', 0.92, ix, iz, {
@@ -2050,14 +2087,32 @@ export const MatchEngine: React.FC = () => {
                 });
                 return;
               }
-              // 2) High airborne ball (y >= 0.88m) -> 3D JUMPING HEADER SHOT!
+              // 2) Horizontal 3D DIVING HEADER on low/mid crosses or stretching into a cross!
+              const wantDivingHeader =
+                bp.y >= 0.56 &&
+                bp.y <= 1.72 &&
+                (dist >= 1.22 || bp.y <= 1.24 || (hasPoacher && bp.y <= 1.55));
+              if (wantDivingHeader) {
+                // Launch player horizontally toward the ball's strike point!
+                const bx = bp.x - controlled.x;
+                const bz = bp.z - controlled.z;
+                const bd = Math.hypot(bx, bz) || 1;
+                controlled.x += (bx / bd) * Math.min(0.65, bd * 0.35);
+                controlled.z += (bz / bd) * Math.min(0.65, bd * 0.35);
+                performKick(controlled, 'header-shot', 0.92, ix, iz, {
+                  spawnAtSpot: [bp.x, bp.z],
+                  divingHeader: true,
+                });
+                return;
+              }
+              // 3) High airborne ball (y >= 0.88m) -> 3D JUMPING HEADER SHOT!
               if (bp.y >= 0.88) {
                 performKick(controlled, 'header-shot', 0.86, ix, iz, {
                   spawnAtSpot: [bp.x, bp.z],
                 });
                 return;
               }
-              // 3) Waist-height ball (0.34m <= y < 0.88m) -> CRISP DIRECT VOLLEY!
+              // 4) Waist-height ball (0.34m <= y < 0.88m) -> CRISP DIRECT VOLLEY!
               performKick(controlled, 'volley', 0.84, ix, iz, {
                 spawnAtSpot: [bp.x, bp.z],
               });
@@ -2716,11 +2771,82 @@ export const MatchEngine: React.FC = () => {
 
     if (phase === 'paused' || phase === 'halftime' || phase === 'fulltime') {
       body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+      cameraFocusRef.current.matchPhase = phase;
       return;
     }
 
     // GOAL CELEBRATION (FC Online Free-Roam 5s Window + Number+S / S Signature + 2-Stage VAR + Corner Flag + Assist Hug!)
     if (phase === 'goal-celebration') {
+      // Soft Nylon Net Pocket Capture: NEVER allow a scored ball to bounce back out across the goal line!
+      const gTrap = goalNetTrapRef.current;
+      if (gTrap) {
+        const bp = body.translation();
+        const bv = body.linvel();
+        const s = gTrap.side;
+        const minGoalX = HALF_LENGTH + 0.34;
+        const maxGoalX = HALF_LENGTH + GOAL_DEPTH - 0.24;
+        let nx = bp.x;
+        let nz = THREE.MathUtils.clamp(bp.z, -GOAL_HALF_WIDTH + 0.24, GOAL_HALF_WIDTH - 0.24);
+        let nvx = bv.x;
+        let nvy = bv.y;
+        let nvz = bv.z;
+
+        // Absorb any velocity bouncing BACK OUT toward the pitch!
+        if (s === 1) {
+          if (nvx < 0) nvx = 0;
+          if (nx < minGoalX) nx = minGoalX;
+          if (nx >= maxGoalX) {
+            nx = maxGoalX;
+            nvx = 0;
+            nvy *= 0.45;
+            nvz *= 0.45;
+          }
+        } else {
+          if (nvx > 0) nvx = 0;
+          if (nx > -minGoalX) nx = -minGoalX;
+          if (nx <= -maxGoalX) {
+            nx = -maxGoalX;
+            nvx = 0;
+            nvy *= 0.45;
+            nvz *= 0.45;
+          }
+        }
+        // Gentle nylon net drag so ball settles naturally onto the grass inside the back of the net
+        nvx *= Math.max(0, 1 - dt * 4.8);
+        nvz *= Math.max(0, 1 - dt * 3.8);
+        if (bp.y <= BALL_RADIUS + 0.08 && nvy < 0) nvy *= 0.25;
+        body.setTranslation({ x: nx, y: Math.max(BALL_RADIUS, Math.min(GOAL_HEIGHT - 0.2, bp.y)), z: nz }, true);
+        body.setLinvel({ x: nvx, y: nvy, z: nvz }, true);
+
+        stadiumFx.ballX = nx;
+        stadiumFx.ballY = Math.max(BALL_RADIUS, bp.y);
+        stadiumFx.ballZ = nz;
+
+        // Keep recording 0.42s of post-goal net-ripple frames so the -2s Goal Replay shows the ball hitting the net!
+        if (gTrap.postRecordTimer > 0) {
+          gTrap.postRecordTimer -= dt;
+          replayRecordAccumRef.current += dt;
+          if (replayRecordAccumRef.current >= 1 / 30) {
+            replayRecordAccumRef.current = 0;
+            const lastT = replayBufferRef.current[replayBufferRef.current.length - 1]?.t ?? localElapsedRef.current;
+            replayBufferRef.current.push({
+              t: lastT + 1 / 30,
+              ballPos: [nx, Math.max(BALL_RADIUS, bp.y), nz],
+              ballVel: [nvx, nvy, nvz],
+              players: players.map((pl) => ({
+                id: pl.id,
+                x: pl.x,
+                y: pl.y,
+                z: pl.z,
+                rotY: pl.rotY,
+                anim: pl.anim as AnimationState,
+              })),
+            });
+            if (replayBufferRef.current.length > 210) replayBufferRef.current.shift();
+          }
+        }
+      }
+
       const ctx = store.celebrationContext;
       const scorerObj = players.find((p) => p.id === lastScorerIdRef.current);
 
@@ -2872,10 +2998,16 @@ export const MatchEngine: React.FC = () => {
           return;
         }
         if (replayBufferRef.current.length > 10) {
+          // Slice Replay cleanly to start from -2.0 seconds before the goal (+ ~0.38s net ripple follow-through)!
+          const fullBuf = replayBufferRef.current;
+          const endT = fullBuf[fullBuf.length - 1].t;
+          const startT = endT - 2.38;
+          const trimmed = fullBuf.filter((fr) => fr.t >= startT);
+          activeReplayFramesRef.current = trimmed.length >= 10 ? trimmed : fullBuf.slice(-72);
+          goalNetTrapRef.current = null;
           stadiumFx.replayKind = 'goal';
           stadiumFx.varOffsideActive = false;
           stadiumFx.replaySpeed = 0.36;
-          activeReplayFramesRef.current = [];
           cameraFocusRef.current.cardCloseup = undefined;
           replayModeRef.current = true;
           replayPlaybackTimerRef.current = 0;
@@ -3202,6 +3334,9 @@ export const MatchEngine: React.FC = () => {
           cameraFocusRef.current.ballX = frame.ballPos[0];
           cameraFocusRef.current.ballY = frame.ballPos[1];
           cameraFocusRef.current.ballZ = frame.ballPos[2];
+          stadiumFx.ballX = frame.ballPos[0];
+          stadiumFx.ballY = frame.ballPos[1];
+          stadiumFx.ballZ = frame.ballPos[2];
           cameraFocusRef.current.replayProgress = progress;
           cameraFocusRef.current.matchPhase = 'goal-replay';
         }
@@ -3281,10 +3416,13 @@ export const MatchEngine: React.FC = () => {
         return;
       }
 
-      // Mode 3: Normal Broadcast Goal Replay (0.36x Slow Motion)
-      const buf = replayBufferRef.current;
+      // Mode 3: -2.0s Broadcast Slow-Motion Goal Replay (starts cleanly 2 seconds before the goal!)
+      const buf =
+        activeReplayFramesRef.current.length > 1
+          ? activeReplayFramesRef.current
+          : replayBufferRef.current.slice(-72);
       replayPlaybackTimerRef.current += dt * stadiumFx.replaySpeed;
-      const totalDur = buf.length > 1 ? buf[buf.length - 1].t - buf[0].t : 3;
+      const totalDur = buf.length > 1 ? buf[buf.length - 1].t - buf[0].t : 2.3;
       const progress = Math.min(1, replayPlaybackTimerRef.current / Math.max(1.2, totalDur));
       store.setReplayState(true, progress);
 
@@ -3307,12 +3445,17 @@ export const MatchEngine: React.FC = () => {
         cameraFocusRef.current.ballX = frame.ballPos[0];
         cameraFocusRef.current.ballY = frame.ballPos[1];
         cameraFocusRef.current.ballZ = frame.ballPos[2];
+        // Feed live replay ball coords to RealisticGoal so the 3D net physically ripples in slow motion!
+        stadiumFx.ballX = frame.ballPos[0];
+        stadiumFx.ballY = frame.ballPos[1];
+        stadiumFx.ballZ = frame.ballPos[2];
         cameraFocusRef.current.replayProgress = progress;
         cameraFocusRef.current.matchPhase = 'goal-replay';
       }
 
       if (progress >= 1 || skipRequested) {
         replayModeRef.current = false;
+        activeReplayFramesRef.current = [];
         store.setReplayState(false, 0);
         const concedeTeam = store.lastGoal?.team === 'home' ? 'away' : 'home';
         arrangeForKickoff(concedeTeam);
@@ -3779,11 +3922,23 @@ export const MatchEngine: React.FC = () => {
         renderRefs.current[takerIdx].current.isControlled = isUserSetPiece;
       }
 
+      const oppGoalXSp = spTeam === 'home' ? HALF_LENGTH : -HALF_LENGTH;
+      const isAttackingFreeKick =
+        spType === 'freekick' &&
+        Math.abs(sx - oppGoalXSp) < 38 &&
+        (isUserSetPiece || isGuestSetPiece);
+      if (spType !== 'kickoff' || store.homeScore > 0 || store.awayScore > 0 || store.half > 1) {
+        stadiumFx.introFlyInTimer = 0;
+      }
+
       cameraFocusRef.current.ballX = sx;
       cameraFocusRef.current.ballY = BALL_RADIUS;
       cameraFocusRef.current.ballZ = sz;
       cameraFocusRef.current.matchPhase = 'set-piece';
       cameraFocusRef.current.setPieceType = spType;
+      cameraFocusRef.current.setPieceTeam = spTeam;
+      cameraFocusRef.current.isUserSetPiece = isUserSetPiece;
+      cameraFocusRef.current.isAttackingFreeKick = isAttackingFreeKick;
       cameraFocusRef.current.takerX = taker.x;
       cameraFocusRef.current.takerZ = taker.z;
       cameraFocusRef.current.setPieceAimX = adx;
@@ -4257,7 +4412,10 @@ export const MatchEngine: React.FC = () => {
               anim: pl.anim as AnimationState,
             })),
           };
-          activeReplayFramesRef.current = replayBufferRef.current.slice(-48);
+          const saveStartT = pending.saveTime - 2.0;
+          const trimmedSave = replayBufferRef.current.filter((fr) => fr.t >= saveStartT);
+          activeReplayFramesRef.current =
+            trimmedSave.length >= 10 ? trimmedSave : replayBufferRef.current.slice(-72);
           body.setLinvel({ x: 0, y: 0, z: 0 }, true);
           body.setAngvel({ x: 0, y: 0, z: 0 }, true);
           stadiumFx.replayKind = 'save';
@@ -4903,6 +5061,12 @@ export const MatchEngine: React.FC = () => {
             return;
           }
         }
+      } else if (p.anim === 'diving-header' && p.animTimer > 0) {
+        // Horizontal Superman airborne glide & cushioned grass slide during Diving Header!
+        p.x += p.vx * dt;
+        p.z += p.vz * dt;
+        p.vx *= Math.max(0, 1 - dt * 2.8);
+        p.vz *= Math.max(0, 1 - dt * 2.8);
       } else if (p.skillTimer > 0) {
         // TRUE MULTI-PHASE 3D SKILL MOVE BODY CHOREOGRAPHY + REAL BOOT-TAP AUDIO & TURF BURSTS!
         const sk = p.activeSkill ?? 'ball-roll';
@@ -5273,23 +5437,27 @@ export const MatchEngine: React.FC = () => {
             aiWantSprint = true;
 
             // Instant Physical Dive & Active Dive Correction toward predZ!
+            // Shorter GKs (heightCm < 194) get explosive acrobatic spring propulsion & extended horizontal dive distance!
+            const shortGkBonus = THREE.MathUtils.clamp((194 - p.data.heightCm) / 14, 0, 1.2);
             const lateralDelta = predZ - p.z;
-            if (!carrierIdRef.current && timeToLine <= 1.45 && Math.abs(lateralDelta) > 0.35) {
+            if (!carrierIdRef.current && timeToLine <= 1.55 && Math.abs(lateralDelta) > 0.28) {
               const diveRight = lateralDelta * (p.team === 'home' ? 1 : -1) >= 0;
               const desiredDiveAnim: AnimationState = diveRight ? 'dive-right' : 'dive-left';
               if (p.anim !== desiredDiveAnim) {
                 p.anim = desiredDiveAnim;
-                p.animTimer = 0.72;
+                p.animTimer = 0.72 + shortGkBonus * 0.14;
               }
               const maxDiveSpeed =
                 (19.5 + diffProfile.gkReflex * 3.0) *
+                (1 + shortGkBonus * 0.28) *
                 (isReflexCat ? 1.15 : 1.0) *
                 (isFarReach ? 1.12 : 1.0) *
                 (isSpiderGk ? 1.08 : 1.0) *
                 (isPkStopper ? 1.08 : 1.0);
               const neededSpeed = Math.abs(lateralDelta) / Math.max(0.08, timeToLine);
-              // Actively steer diving GK to meet predZ cleanly without overshooting!
-              p.vz = Math.sign(lateralDelta) * Math.min(maxDiveSpeed, Math.max(9.5, neededSpeed * 1.12));
+              const minDiveBurst = 10.2 + shortGkBonus * 3.8;
+              // Actively steer diving GK to meet predZ cleanly across the full goalmouth!
+              p.vz = Math.sign(lateralDelta) * Math.min(maxDiveSpeed, Math.max(minDiveBurst, neededSpeed * (1.12 + shortGkBonus * 0.1)));
               p.vx = (gkHomeX - p.x) * 4.0;
             }
           } else if (manualRush || looseBallInBox) {
@@ -5369,15 +5537,20 @@ export const MatchEngine: React.FC = () => {
               let physicallyHit = false;
 
               if (isDiving) {
-                // Full-stretch diving GK capsule: hip/boots to outstretched fingertips (reaches crossbar 2.46m!)
+                // Full-stretch diving GK capsule: shorter GKs leap further laterally & higher so height never unfairly handicaps them!
+                const shortGkBonus = THREE.MathUtils.clamp((194 - p.data.heightCm) / 14, 0, 1.2);
                 const diveSignZ = (p.anim === 'dive-right' ? 1 : -1) * (p.team === 'home' ? 1 : -1);
                 const armReach =
-                  1.88 * (isFarReach ? 1.15 : 1.0) * (isSpiderGk ? 1.1 : 1.0) * (isReflexCat ? 1.06 : 1.0);
-                const zStart = p.z - diveSignZ * 0.55;
+                  1.92 *
+                  (1 + shortGkBonus * 0.24) *
+                  (isFarReach ? 1.15 : 1.0) *
+                  (isSpiderGk ? 1.1 : 1.0) *
+                  (isReflexCat ? 1.06 : 1.0);
+                const zStart = p.z - diveSignZ * 0.58;
                 const zEnd = p.z + diveSignZ * armReach;
-                const minZ = Math.min(zStart, zEnd) - BALL_RADIUS - 0.16;
-                const maxZ = Math.max(zStart, zEnd) + BALL_RADIUS + 0.16;
-                const maxDiveY = 2.46 + (isFarReach ? 0.18 : 0);
+                const minZ = Math.min(zStart, zEnd) - BALL_RADIUS - 0.18;
+                const maxZ = Math.max(zStart, zEnd) + BALL_RADIUS + 0.18;
+                const maxDiveY = 2.48 + shortGkBonus * 0.14 + (isFarReach ? 0.18 : 0);
                 // Dead top-corner right against the stanchion can still squeeze past fingertips if out of reach!
                 physicallyHit =
                   hitZ >= minZ &&
@@ -5447,6 +5620,7 @@ export const MatchEngine: React.FC = () => {
                 ) {
                   pendingSaveReplayRef.current = {
                     timer: 0.42,
+                    saveTime: nextElapsed,
                     gkTeam: p.team,
                     gkName: getPlayerName(p.data, store.useRealNames),
                   };
@@ -5818,7 +5992,7 @@ export const MatchEngine: React.FC = () => {
         else p.anim = 'idle';
       }
 
-      // AI Automatic Aerial Header / Acrobatic Overhead / Aerial Fortress Clearance!
+      // AI Automatic Aerial Header / 3D Diving Header / Acrobatic Overhead / Aerial Fortress Clearance!
       if (
         !isUserControlled &&
         !carrierIdRef.current &&
@@ -5831,17 +6005,42 @@ export const MatchEngine: React.FC = () => {
         const isPoacher = hasTrait(p.traits, 'cross-poacher');
         const isAcroAI = hasTrait(p.traits, 'acrobatic');
         const isFortress = hasTrait(p.traits, 'aerial-fortress');
-        // True physical head/foot contact distance (no 3.5m air-bending headers!)
-        const hdrReach = isFortress ? 1.42 : isPoacher || isAcroAI ? 1.36 : hasTrait(p.traits, 'power-header') ? 1.28 : 1.12;
-        if (dAir < hdrReach && bPos.y <= 2.42 && (runAiDecision || isPoacher || isAcroAI || isFortress)) {
-          const attackDir: 1 | -1 = p.team === 'home' ? 1 : -1;
-          const oppGoalX = attackDir * HALF_LENGTH;
-          if (Math.hypot(oppGoalX - p.x, p.z) < 20) {
-            const act: Exclude<KickActionType, 'none'> =
-              isAcroAI && Math.random() < 0.65 ? 'acrobatic-kick' : bPos.y >= 0.95 ? 'header-shot' : 'volley';
-            performKick(p, act, isPoacher || isAcroAI ? 0.9 : 0.78, attackDir, (Math.random() - 0.5) * 0.45, {
-              spawnAtSpot: [bPos.x, bPos.z],
-            });
+        const hasPowerHdr = hasTrait(p.traits, 'power-header');
+        // Standing/jumping physical reach vs horizontal Diving Header reach on crosses in the box!
+        const hdrReach = isFortress ? 1.42 : isPoacher || isAcroAI ? 1.36 : hasPowerHdr ? 1.28 : 1.12;
+        const diveHdrReach = isPoacher ? 2.85 : hasPowerHdr ? 2.6 : 2.25;
+        const attackDir: 1 | -1 = p.team === 'home' ? 1 : -1;
+        const oppGoalX = attackDir * HALF_LENGTH;
+        const inAttackBox = Math.hypot(oppGoalX - p.x, p.z) < 21;
+        const canAiDiveHdr =
+          inAttackBox &&
+          bPos.y >= 0.56 &&
+          bPos.y <= 1.66 &&
+          dAir >= 1.1 &&
+          dAir < diveHdrReach;
+
+        if (
+          ((dAir < hdrReach && bPos.y <= 2.42) || canAiDiveHdr) &&
+          (runAiDecision || isPoacher || isAcroAI || isFortress || canAiDiveHdr)
+        ) {
+          if (inAttackBox) {
+            if (canAiDiveHdr && (!isAcroAI || Math.random() < 0.65)) {
+              const bx = bPos.x - p.x;
+              const bz = bPos.z - p.z;
+              const bd = Math.hypot(bx, bz) || 1;
+              p.x += (bx / bd) * Math.min(0.6, bd * 0.35);
+              p.z += (bz / bd) * Math.min(0.6, bd * 0.35);
+              performKick(p, 'header-shot', 0.9, attackDir, (Math.random() - 0.5) * 0.42, {
+                spawnAtSpot: [bPos.x, bPos.z],
+                divingHeader: true,
+              });
+            } else {
+              const act: Exclude<KickActionType, 'none'> =
+                isAcroAI && Math.random() < 0.65 ? 'acrobatic-kick' : bPos.y >= 0.95 ? 'header-shot' : 'volley';
+              performKick(p, act, isPoacher || isAcroAI ? 0.9 : 0.78, attackDir, (Math.random() - 0.5) * 0.45, {
+                spawnAtSpot: [bPos.x, bPos.z],
+              });
+            }
           } else if (bPos.y >= 1.0) {
             performKick(p, 'header-pass', 0.75, attackDir, (Math.random() - 0.5) * 0.6, {
               spawnAtSpot: [bPos.x, bPos.z],
@@ -6268,10 +6467,31 @@ export const MatchEngine: React.FC = () => {
     if (bounds.kind === 'goal' && bounds.scoringTeam) {
       footballAudio.playWhistle('long');
       footballAudio.playCrowdGoal();
+      const goalSide: 1 | -1 = bounds.scoringTeam === 'home' ? 1 : -1;
+      // Softly absorb ball impact into the back of the net so it NEVER bounces back out of the goal!
+      const dampedVx = goalSide * Math.min(7.5, Math.max(2.2, Math.abs(curBallVel.x) * 0.34));
+      body.setLinvel({ x: dampedVx, y: curBallVel.y * 0.42, z: curBallVel.z * 0.42 }, true);
+      goalNetTrapRef.current = { side: goalSide, postRecordTimer: 0.42 };
+      // Ensure exact goal-line crossing frame is captured in replay buffer!
+      replayBufferRef.current.push({
+        t: nextElapsed,
+        ballPos: [curBallPos.x, curBallPos.y, curBallPos.z],
+        ballVel: [dampedVx, curBallVel.y * 0.42, curBallVel.z * 0.42],
+        players: players.map((p) => ({
+          id: p.id,
+          x: p.x,
+          y: p.y,
+          z: p.z,
+          rotY: p.rotY,
+          anim: p.anim as AnimationState,
+        })),
+      });
+      if (replayBufferRef.current.length > 210) replayBufferRef.current.shift();
+
       // Physical Goal Net Localized Pocket Impact + Stadium GOAL LED Takeover + Touchline Manager Reactions!
       triggerGoalNetBillow(
-        bounds.scoringTeam === 'home' ? 1 : -1,
-        1.4,
+        goalSide,
+        1.45,
         curBallPos.y,
         curBallPos.z
       );
@@ -6518,7 +6738,10 @@ export const MatchEngine: React.FC = () => {
             spot: bounds.spot,
           },
         };
-        activeReplayFramesRef.current = replayBufferRef.current.slice(-48);
+        const saveStartT = pending.saveTime - 2.0;
+        const trimmedSave = replayBufferRef.current.filter((fr) => fr.t >= saveStartT);
+        activeReplayFramesRef.current =
+          trimmedSave.length >= 10 ? trimmedSave : replayBufferRef.current.slice(-72);
         body.setLinvel({ x: 0, y: 0, z: 0 }, true);
         body.setAngvel({ x: 0, y: 0, z: 0 }, true);
         stadiumFx.replayKind = 'save';

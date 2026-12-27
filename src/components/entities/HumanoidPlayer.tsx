@@ -710,6 +710,7 @@ export const HumanoidPlayer: React.FC<HumanoidPlayerProps> = ({
       const airH = Math.max(0, bodyPose.bodyY + s.y);
       const isProne =
         s.anim === 'slide' ||
+        s.anim === 'diving-header' ||
         s.anim === 'dive' ||
         s.anim === 'dive-left' ||
         s.anim === 'dive-right' ||
