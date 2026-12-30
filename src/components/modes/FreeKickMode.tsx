@@ -12,6 +12,8 @@ import {
   getLeagueName,
   getPlayerName,
 } from '../../data/leagues';
+import { NATIONAL_CLUBS, NATIONAL_FLAG_MAP } from '../../data/nationalTeams';
+import { ICON_CLUBS } from '../../data/icons';
 import {
   BallTrailKind,
   ClubData,
@@ -24,6 +26,7 @@ import {
   BALL_RADIUS,
   BallSpinState,
   computeMagnusForce,
+  GOAL_DEPTH,
   GOAL_HALF_WIDTH,
   GOAL_HEIGHT,
   HALF_LENGTH,
@@ -31,7 +34,9 @@ import {
 import { getPlayerTraits, getSignatureCelebration, hasTrait, TRAIT_MAP } from '../../systems/traits/playerTraits';
 import { footballAudio } from '../../systems/audio/soundEffects';
 import { broadcastCommentary } from '../../systems/audio/commentaryEngine';
-import { triggerGoalNetBillow, triggerVanishingSpray } from '../../systems/stadiumFx';
+import { stadiumFx, triggerGoalNetBillow, triggerVanishingSpray } from '../../systems/stadiumFx';
+
+type FkLeagueTab = LeagueId | 'national' | 'icons';
 import { Stadium } from '../canvas/Stadium';
 import { BroadcastPostFX } from '../canvas/BroadcastPostFX';
 import { HumanoidPlayer, HumanoidRenderState } from '../entities/HumanoidPlayer';
@@ -350,31 +355,72 @@ const FreeKick3DEngine: React.FC<Fk3DProps> = ({
       }
     }
 
-    // Wave 46: Live 16-Orb 3D Curved Magnus Trajectory Preview Arc over the 9.15m wall!
+    // Exact Physics-Matched 16-Orb 3D Curved Magnus Trajectory Preview Arc over the 9.15m wall!
     if (arcGroupRef.current) {
       const showArc = phase === 'aim' && !f.launched;
       arcGroupRef.current.visible = showArc;
       if (showArc) {
         const kind = chargeRef.current.kind;
+        const pVal = Math.max(0.25, Math.min(1, chargeRef.current.active ? chargeRef.current.value : 0.65));
+        const hasDeadBall = hasTrait(kickerTraits, 'dead-ball');
+        const hasTorpedo = hasTrait(kickerTraits, 'torpedo') || hasTrait(kickerTraits, 'knuckleball');
+        const hasFinessePlus = hasTrait(kickerTraits, 'finesse-plus');
         const inwardSign = spot.z >= 0 ? -1 : 1;
-        const previewCurl = kind === 'finesse' ? -inwardSign * 1.45 : 0;
-        const peakLift = kind === 'chip' ? 3.2 : kind === 'power' ? 1.05 : 2.15;
+
+        let curveY = 0;
+        let dipY = 3.5;
+        let aimCompZ = 0;
+        let speed = 29 + pVal * 14;
+        if (kind === 'finesse') {
+          const mag = (hasDeadBall ? 4.4 : hasFinessePlus ? 3.8 : 2.9) * (0.8 + pVal * 0.35);
+          curveY = -inwardSign * mag;
+          aimCompZ = -inwardSign * (hasDeadBall ? 1.55 : 1.05);
+          dipY = hasDeadBall ? 6.0 : 4.5;
+          speed = (25 + pVal * 10) * (hasDeadBall ? 1.08 : 1.0);
+        } else if (kind === 'power') {
+          speed = (48 + pVal * 26) * (hasTorpedo ? 1.24 : 1.0);
+          dipY = hasTorpedo ? 11.5 : 8.5;
+        } else if (kind === 'chip') {
+          speed = 18 + pVal * 6;
+          dipY = 4.2;
+        } else {
+          dipY = 5.0;
+        }
+
+        const dx = HALF_LENGTH - spot.x;
+        const dz = aimRef.current.z + aimCompZ - spot.z;
+        const dLen = Math.hypot(dx, dz) || 1;
+        const tFlight = dLen / speed;
+        const effG = 9.81 + dipY * 0.82;
+        const desiredY = aimRef.current.y + (kind === 'chip' ? 0.45 : 0);
+        let svx = (dx / dLen) * speed;
+        let svy = Math.min(14.5, Math.max(2.6, (desiredY - BALL_RADIUS + 0.5 * effG * tFlight * tFlight) / tFlight));
+        let svz = (dz / dLen) * speed;
+        let px = spot.x + (dx / dLen) * 0.25;
+        let py = BALL_RADIUS + 0.06;
+        let pz = spot.z + (dz / dLen) * 0.25;
+        let curCurve = curveY;
+        let curDip = dipY;
+
         const arcHex =
           kind === 'power' ? '#fb923c' : kind === 'chip' ? '#38bdf8' : kind === 'finesse' ? '#e879f9' : '#00e5a0';
         const N = 16;
+        const stepDt = Math.max(0.032, Math.min(0.07, tFlight / (N + 1)));
         for (let i = 0; i < N; i++) {
+          const [mx, my, mz] = computeMagnusForce(svx, svy, svz, { curveY: curCurve, dipY: curDip });
+          const invMass = 1 / 0.45;
+          svx = (svx + mx * invMass * stepDt) * Math.max(0, 1 - 0.38 * stepDt);
+          svy = (svy + (my * invMass - 9.81) * stepDt) * Math.max(0, 1 - 0.38 * stepDt);
+          svz = (svz + (mz + windZ * 0.65) * invMass * stepDt) * Math.max(0, 1 - 0.38 * stepDt);
+          curCurve *= 1 - stepDt * 0.45;
+          curDip *= 1 - stepDt * 0.45;
+          px += svx * stepDt;
+          py += svy * stepDt;
+          pz += svz * stepDt;
+
           const m = arcDotRefs.current[i];
           if (!m) continue;
-          const u = (i + 1) / (N + 1);
-          const px = spot.x + (HALF_LENGTH - 0.12 - spot.x) * u;
-          const baseZ = spot.z + (aimRef.current.z - spot.z) * u;
-          const bendZ = Math.sin(u * Math.PI) * previewCurl + u * u * windZ * 0.42;
-          const py =
-            BALL_RADIUS +
-            0.08 +
-            (aimRef.current.y - BALL_RADIUS) * u +
-            Math.sin(u * Math.PI) * peakLift;
-          m.position.set(px, Math.max(0.18, py), baseZ + bendZ);
+          m.position.set(px, Math.max(0.18, py), pz);
           const mat = m.material as THREE.MeshBasicMaterial;
           if (mat && mat.color) mat.color.set(arcHex);
         }
@@ -408,7 +454,30 @@ const FreeKick3DEngine: React.FC<Fk3DProps> = ({
       });
     }
 
-    if (f.launched && !f.resolved && body) {
+      // Soft Zero-Bounce Net Pocket Capture after goal is resolved!
+      if (f.resolved && body) {
+        const bpPost = body.translation();
+        if (bpPost.x > HALF_LENGTH + 0.12 && Math.abs(bpPost.z) < GOAL_HALF_WIDTH && bpPost.y < GOAL_HEIGHT) {
+          const bvPost = body.linvel();
+          const maxNetX = HALF_LENGTH + GOAL_DEPTH - 0.24;
+          const clampedX = THREE.MathUtils.clamp(bpPost.x, HALF_LENGTH + 0.34, maxNetX);
+          const clampedZ = THREE.MathUtils.clamp(bpPost.z, -GOAL_HALF_WIDTH + 0.22, GOAL_HALF_WIDTH - 0.22);
+          body.setTranslation({ x: clampedX, y: Math.max(BALL_RADIUS, bpPost.y), z: clampedZ }, true);
+          body.setLinvel(
+            {
+              x: bvPost.x < 0 ? 0 : bvPost.x * Math.max(0, 1 - dt * 6),
+              y: bpPost.y <= BALL_RADIUS + 0.06 && bvPost.y < 0 ? 0 : bvPost.y * 0.85,
+              z: bvPost.z * Math.max(0, 1 - dt * 5),
+            },
+            true
+          );
+          stadiumFx.ballX = clampedX;
+          stadiumFx.ballY = Math.max(BALL_RADIUS, bpPost.y);
+          stadiumFx.ballZ = clampedZ;
+        }
+      }
+
+      if (f.launched && !f.resolved && body) {
       f.timer += dt;
       const vel = body.linvel();
       const [mx, my, mz] = computeMagnusForce(vel.x, vel.y, vel.z, spinRef.current);
@@ -417,22 +486,31 @@ const FreeKick3DEngine: React.FC<Fk3DProps> = ({
       spinRef.current.curveY *= 1 - dt * 0.45;
       spinRef.current.dipY *= 1 - dt * 0.45;
 
-      // GK dives after 0.25s reaction time
+      // GK dives after brief human reaction time (with short GK leap compensation!)
+      const shortGkBonus = THREE.MathUtils.clamp((194 - gk.heightCm) / 14, 0, 1.2);
       if (f.timer > 0.22) {
-        gkStateRef.current.z = THREE.MathUtils.lerp(gkStateRef.current.z, f.gkTargetZ, Math.min(1, dt * 4.5));
-        if (Math.abs(gkStateRef.current.z - f.gkTargetZ) > 0.35) {
+        gkStateRef.current.z = THREE.MathUtils.lerp(
+          gkStateRef.current.z,
+          f.gkTargetZ,
+          Math.min(1, dt * (4.8 + shortGkBonus * 1.4))
+        );
+        if (Math.abs(gkStateRef.current.z - f.gkTargetZ) > 0.3) {
           gkStateRef.current.anim = f.gkTargetZ >= gkStateRef.current.z ? 'dive-left' : 'dive-right';
         }
       }
 
       const bp = body.translation();
+      stadiumFx.ballX = bp.x;
+      stadiumFx.ballY = bp.y;
+      stadiumFx.ballZ = bp.z;
 
-      // Check GK save near line
+      // 100% Physical Diving GK Glove/Body Contact Save (Zero RNG!)
       if (!f.saveChecked && bp.x >= HALF_LENGTH - 1.2 && bp.x <= HALF_LENGTH + 0.15) {
         f.saveChecked = true;
         const distZ = Math.abs(bp.z - gkStateRef.current.z);
-        const speedPen = f.shotSpeedKmh > 135 ? 0.3 : f.shotSpeedKmh > 100 ? 0.6 : 1.0;
-        if (distZ < 1.05 && bp.y < GOAL_HEIGHT - 0.15 && Math.random() < 0.78 * speedPen) {
+        const reachZ = 1.28 * (1 + shortGkBonus * 0.2);
+        const maxSaveY = 2.28 + shortGkBonus * 0.12;
+        if (distZ < reachZ && bp.y >= -0.05 && bp.y <= maxSaveY) {
           body.setLinvel({ x: -8, y: 4, z: (bp.z >= 0 ? 1 : -1) * 7 }, true);
           footballAudio.playKick('pass');
           f.resolved = true;
@@ -446,6 +524,7 @@ const FreeKick3DEngine: React.FC<Fk3DProps> = ({
         f.resolved = true;
         const inGoal = Math.abs(bp.z) < GOAL_HALF_WIDTH - 0.08 && bp.y < GOAL_HEIGHT - 0.05;
         if (inGoal) {
+          body.setLinvel({ x: Math.min(6.0, Math.max(2.0, vel.x * 0.3)), y: vel.y * 0.4, z: vel.z * 0.4 }, true);
           footballAudio.playNetSwish();
           footballAudio.playCrowdGoal();
           triggerGoalNetBillow(1, 1.35, bp.y, bp.z);
@@ -570,7 +649,7 @@ export const FreeKickMode: React.FC = () => {
   const { setScreen, useRealNames } = useGameStore();
   const [started, setStarted] = useState(false);
 
-  const [leagueId, setLeagueId] = useState<LeagueId>('laliga');
+  const [leagueId, setLeagueId] = useState<FkLeagueTab>('laliga');
   const [clubId, setClubId] = useState('real-madrid');
   const [kickerId, setKickerId] = useState<string>('');
   const [timeOfDay, setTimeOfDay] = useState<TimeOfDay>('night');
@@ -607,11 +686,15 @@ export const FreeKickMode: React.FC = () => {
   });
   const keysRef = useRef<Set<string>>(new Set());
 
+  const clubsInTab = useMemo(
+    () => (leagueId === 'icons' ? ICON_CLUBS : leagueId === 'national' ? NATIONAL_CLUBS : LEAGUE_MAP[leagueId].clubs),
+    [leagueId]
+  );
   const club = useMemo(() => getClubById(clubId), [clubId]);
   const oppClub = useMemo(() => {
-    const list = LEAGUE_MAP[leagueId].clubs.filter((c) => c.id !== club.id);
+    const list = clubsInTab.filter((c) => c.id !== club.id);
     return list[0] ?? getClubById('barcelona');
-  }, [leagueId, club.id]);
+  }, [clubsInTab, club.id]);
 
   const sortedKickers = useMemo(
     () =>
@@ -803,9 +886,35 @@ export const FreeKickMode: React.FC = () => {
                     {getLeagueName(l, useRealNames).split(' ')[0]}
                   </button>
                 ))}
+                <button
+                  onClick={() => {
+                    setLeagueId('national');
+                    setClubId(NATIONAL_CLUBS[0].id);
+                    setKickerId('');
+                  }}
+                  className={`rounded-lg px-2.5 py-1 text-xs font-bold ${
+                    leagueId === 'national' ? 'bg-amber-400 text-slate-950' : 'bg-white/5 text-amber-200'
+                  }`}
+                >
+                  🌍 국가대표
+                </button>
+                <button
+                  onClick={() => {
+                    setLeagueId('icons');
+                    setClubId(ICON_CLUBS[0].id);
+                    setKickerId('');
+                  }}
+                  className={`rounded-lg px-2.5 py-1 text-xs font-black ${
+                    leagueId === 'icons'
+                      ? 'bg-gradient-to-r from-amber-300 to-yellow-500 text-slate-950'
+                      : 'border border-amber-400/40 bg-amber-500/15 text-amber-300'
+                  }`}
+                >
+                  👑 아이콘
+                </button>
               </div>
               <div className="mt-3 grid max-h-64 grid-cols-2 gap-1.5 overflow-y-auto pr-1">
-                {LEAGUE_MAP[leagueId].clubs.map((c) => (
+                {clubsInTab.map((c) => (
                   <button
                     key={c.id}
                     onClick={() => {
@@ -819,7 +928,10 @@ export const FreeKickMode: React.FC = () => {
                     }`}
                   >
                     <span className="h-4 w-1.5 rounded-full" style={{ backgroundColor: c.emblemColor }} />
-                    <span className="truncate">{getClubName(c, useRealNames)}</span>
+                    <span className="truncate">
+                      {NATIONAL_FLAG_MAP[c.id] ? `${NATIONAL_FLAG_MAP[c.id]} ` : ''}
+                      {getClubName(c, useRealNames)}
+                    </span>
                   </button>
                 ))}
               </div>

@@ -83,7 +83,7 @@ export type CelebrationId =
   | 'shirt-off'  // 극장골 유니폼 상의 탈의 (옐로카드!)
   | 'fail-slip'; // 체력 바닥 개그 실패 (삐끗/넘어짐!)
 
-export type FormationId = '4-3-3' | '4-4-2' | '4-2-3-1';
+export type FormationId = '4-3-3' | '4-4-2' | '4-2-3-1' | '3-5-2' | '5-3-2' | '3-4-3' | '4-1-4-1';
 
 export type TacticId = 1 | 2 | 3 | 4;
 
@@ -292,10 +292,16 @@ export type MatchPhase =
 
 export type TieBreakerMode = 'none' | 'penalties' | 'extra-time-penalties';
 
+export type KitVariant = 'home' | 'away' | 'third';
+
 export interface MatchConfig {
   mode: GameMode;
   homeClubId: string;
   awayClubId: string;
+  homeKitVariant?: KitVariant;
+  awayKitVariant?: KitVariant;
+  customHomeStartingIds?: string[];
+  customAwayStartingIds?: string[];
   userTeam?: 'home' | 'away';
   homeFormation: FormationId;
   awayFormation: FormationId;
@@ -394,6 +400,7 @@ export interface MatchStats {
   awayXG?: number;
   shotMap?: ShotMapEntry[];
   momentumTimeline?: number[]; // signed -1..+1 per interval (+ = home pressure, - = away)
+  heatmapGrid?: number[]; // 12x8 flattened pitch ball/activity density grid
 }
 
 export interface GoalEvent {
@@ -403,6 +410,7 @@ export interface GoalEvent {
   scorerNumber: number;
   minute: number;
   shotSpeedKmh?: number;
+  distanceM?: number;
   assisterName?: string;
 }
 
@@ -617,6 +625,20 @@ export interface LiveMatchSnapshot {
     goals: number;
     assists: number;
   }>;
+  allPlayerRatings?: Array<{
+    id: string;
+    name: string;
+    number: number;
+    position: Position;
+    team: 'home' | 'away';
+    rating: number;
+    goals: number;
+    assists: number;
+    yellowCards: number;
+    sentOff: boolean;
+    stamina: number;
+    isCaptain: boolean;
+  }>;
   giantKillingTeam?: string | null;
   injuryCautionText?: string | null;
   userPitchRoster?: LivePitchPlayerSummary[];
@@ -702,6 +724,9 @@ export interface CelebrationContext {
   roamTimeLeft?: number;
   /** Whether the user's team scored (interactive FC Online celebration controls enabled) */
   isUserGoal?: boolean;
+  /** Live goal distance & shot speed broadcast telemetry */
+  goalDistanceM?: number;
+  shotSpeedKmh?: number;
   /** Scorer's signature celebration label/id */
   signatureId?: CelebrationId;
 }

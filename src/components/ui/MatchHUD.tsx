@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { useGameStore } from '../../store/gameStore';
 import { getClubById, getClubName, getPlayerName } from '../../data/leagues';
-import { TACTICS } from '../../systems/ai/formations';
+import { ALL_FORMATIONS, TACTICS } from '../../systems/ai/formations';
 import { HALF_LENGTH, HALF_WIDTH } from '../../systems/physics/ballPhysics';
 import { footballAudio } from '../../systems/audio/soundEffects';
 import { broadcastCommentary, CommentaryLine } from '../../systems/audio/commentaryEngine';
@@ -560,13 +560,73 @@ export const MatchHUD: React.FC = () => {
             </div>
           </div>
 
+          {/* Live Broadcast Momentum Tug-of-War & Possession Strip */}
+          {(() => {
+            const tl = stats.momentumTimeline ?? [];
+            const recent = tl.slice(-4);
+            const avgMom =
+              recent.length > 0 ? recent.reduce((a, b) => a + b, 0) / recent.length : 0;
+            const fieldBias = Math.max(-1, Math.min(1, snapshot.ballX / HALF_LENGTH));
+            const blended = Math.max(-1, Math.min(1, avgMom * 0.72 + fieldBias * 0.28));
+            const homeMomentumPct = Math.round(50 + blended * 36);
+            return (
+              <div className="flex w-full max-w-[330px] items-center gap-2 rounded-md border border-white/10 bg-[#090e1a]/82 px-2 py-1 backdrop-blur">
+                <span className="font-mono text-[9px] font-black text-slate-300">
+                  {homePossPct}%
+                </span>
+                <div className="relative h-1.5 flex-1 overflow-hidden rounded-full bg-slate-800">
+                  <div
+                    className="h-full transition-all duration-300"
+                    style={{
+                      width: `${homeMomentumPct}%`,
+                      backgroundColor: homeClub.emblemColor,
+                    }}
+                  />
+                  <div
+                    className="absolute inset-y-0 right-0 transition-all duration-300"
+                    style={{
+                      width: `${100 - homeMomentumPct}%`,
+                      backgroundColor: awayClub.emblemColor,
+                    }}
+                  />
+                  <div className="absolute inset-y-0 left-1/2 w-[1.5px] -translate-x-1/2 bg-white/70" />
+                </div>
+                <span className="font-mono text-[9px] font-black text-slate-300">
+                  {awayPossPct}%
+                </span>
+                <span
+                  className={`text-[9px] font-black ${
+                    Math.abs(blended) > 0.28 ? 'text-amber-300' : 'text-slate-400'
+                  }`}
+                  title="실시간 경기 주도권 / 모멘텀"
+                >
+                  {blended > 0.28
+                    ? `${homeClub.shortName} 맹공`
+                    : blended < -0.28
+                    ? `${awayClub.shortName} 맹공`
+                    : '팽팽'}
+                </span>
+              </div>
+            );
+          })()}
+
           {/* Broadcast GOAL Micro-Ribbon beneath Scorebug + Active Non-Standard Tempo Badge */}
           {(matchPhase === 'goal-celebration' || matchPhase === 'goal-replay') && lastGoal && (
-            <div className="flex w-fit items-center gap-2 rounded-lg border border-amber-300/60 bg-gradient-to-r from-amber-400 via-yellow-300 to-emerald-400 px-3 py-1 text-[11px] font-black text-slate-950 shadow-lg">
+            <div className="flex w-fit flex-wrap items-center gap-2 rounded-lg border border-amber-300/60 bg-gradient-to-r from-amber-400 via-yellow-300 to-emerald-400 px-3 py-1 text-[11px] font-black text-slate-950 shadow-lg">
               <span>⚽ GOAL!!</span>
               <span>
                 #{lastGoal.scorerNumber} {lastGoal.scorerName} ({lastGoal.minute}&apos;)
               </span>
+              {lastGoal.distanceM !== undefined && (
+                <span className="rounded bg-slate-950/85 px-1.5 py-0.5 font-mono text-[10px] text-amber-300">
+                  📏 {lastGoal.distanceM}m
+                </span>
+              )}
+              {lastGoal.shotSpeedKmh !== undefined && (
+                <span className="rounded bg-slate-950/85 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300">
+                  ⚡ {lastGoal.shotSpeedKmh} km/h
+                </span>
+              )}
             </div>
           )}
           {gameSpeed !== 'standard' && (
@@ -883,11 +943,11 @@ export const MatchHUD: React.FC = () => {
 
           <button
             onClick={toggleControlsHelp}
-            title="조작법 안내 (H)"
+            title="조작법 안내 (? / /)"
             className="flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#090e1a]/85 px-3 py-2 text-xs font-semibold text-slate-200 transition hover:bg-slate-800"
           >
             <HelpCircle className="h-3.5 w-3.5 text-sky-400" />
-            <span>조작법 (H)</span>
+            <span>조작법 (?)</span>
           </button>
 
           <button
@@ -1045,6 +1105,14 @@ export const MatchHUD: React.FC = () => {
                 {celebrationContext?.assisterName && (
                   <span className="rounded-full border border-cyan-400/50 bg-cyan-500/20 px-3 py-0.5 text-cyan-200">
                     🅰️ 어시스트: {celebrationContext.assisterName} ([2 + S]로 포옹!)
+                  </span>
+                )}
+                {(celebrationContext?.goalDistanceM !== undefined || celebrationContext?.shotSpeedKmh !== undefined) && (
+                  <span className="rounded-full border border-amber-300/60 bg-amber-500/20 px-3 py-0.5 font-mono text-amber-200">
+                    {celebrationContext.goalDistanceM !== undefined ? `📏 ${celebrationContext.goalDistanceM}m` : ''}
+                    {celebrationContext.goalDistanceM !== undefined && celebrationContext.shotSpeedKmh !== undefined ? ' · ' : ''}
+                    {celebrationContext.shotSpeedKmh !== undefined ? `⚡ ${celebrationContext.shotSpeedKmh} km/h` : ''}
+                    {(celebrationContext.goalDistanceM ?? 0) >= 23 ? ' · 🚀 원더골!' : ''}
                   </span>
                 )}
               </div>
@@ -1761,14 +1829,24 @@ export const MatchHUD: React.FC = () => {
               }}
             />
             <div>
-              <div className="flex items-center gap-2 text-[10px] font-black tracking-widest uppercase text-emerald-400">
+              <div className="flex flex-wrap items-center gap-2 text-[10px] font-black tracking-widest uppercase text-emerald-400">
                 <span>⚽ GOAL SCORER · {lastGoal.minute}&apos;</span>
                 <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[9px] text-emerald-200">
                   📡 GOAL-LINE TECH OK
                 </span>
+                {lastGoal.distanceM !== undefined && (
+                  <span className="rounded bg-sky-500/20 px-1.5 py-0.5 font-mono text-sky-200">
+                    📏 {lastGoal.distanceM}m
+                  </span>
+                )}
                 {lastGoal.shotSpeedKmh && (
-                  <span className="rounded bg-amber-400/20 px-1.5 py-0.5 text-amber-300">
+                  <span className="rounded bg-amber-400/20 px-1.5 py-0.5 font-mono text-amber-300">
                     🚀 {lastGoal.shotSpeedKmh} km/h
+                  </span>
+                )}
+                {(lastGoal.distanceM ?? 0) >= 23 && (
+                  <span className="rounded bg-gradient-to-r from-amber-400 to-rose-500 px-1.5 py-0.5 text-[9px] font-black text-slate-950">
+                    🔥 LONG-RANGE WONDERGOAL
                   </span>
                 )}
               </div>
@@ -2072,7 +2150,7 @@ export const MatchHUD: React.FC = () => {
         </div>
       </div>
 
-      {/* CONTROLS HELP MODAL (H) */}
+      {/* CONTROLS HELP MODAL (?) */}
       {showControlsHelp && (
         <div className="pointer-events-auto fixed inset-0 z-40 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
           <div className="w-full max-w-2xl rounded-2xl border border-white/15 bg-[#0c1322] p-6 shadow-2xl">
@@ -2082,7 +2160,7 @@ export const MatchHUD: React.FC = () => {
                 onClick={toggleControlsHelp}
                 className="rounded-lg bg-white/10 px-3 py-1 text-xs font-bold hover:bg-white/20"
               >
-                닫기 (H)
+                닫기 (?)
               </button>
             </div>
             <div className="mt-4 grid grid-cols-1 gap-2 text-xs sm:grid-cols-2">
@@ -2391,45 +2469,152 @@ export const MatchHUD: React.FC = () => {
               </div>
             )}
 
-            {/* Match Stats */}
-            <div className="mt-4 space-y-2 rounded-xl bg-white/5 p-4 text-xs">
-              {[
-                ['점유율', `${homePossPct}%`, `${awayPossPct}%`],
-                ['기대 득점 (xG)', (stats.homeXG ?? 0).toFixed(2), (stats.awayXG ?? 0).toFixed(2)],
-                ['슈팅 (유효)', `${stats.homeShots} (${stats.homeShotsOnTarget})`, `${stats.awayShots} (${stats.awayShotsOnTarget})`],
-                ['골대 강타', stats.homeWoodworkHits ?? 0, stats.awayWoodworkHits ?? 0],
+            {/* Broadcast Visual Comparison Match Stats */}
+            <div className="mt-4 space-y-2.5 rounded-xl bg-white/5 p-4 text-xs">
+              {(
                 [
-                  '패스 (성공률)',
-                  `${stats.homePasses} (${Math.min(100, Math.round((stats.homePasses / Math.max(1, stats.homePassAttempts ?? stats.homePasses)) * 100))}%)`,
-                  `${stats.awayPasses} (${Math.min(100, Math.round((stats.awayPasses / Math.max(1, stats.awayPassAttempts ?? stats.awayPasses)) * 100))}%)`,
-                ],
-                [
-                  '최고 슈팅 속도',
-                  `${stats.maxShotSpeedKmh ? `${stats.maxShotSpeedKmh} km/h` : '-'}`,
-                  `${stats.maxShotSpeedKmh ? 'LIVE RADAR' : '-'}`,
-                ],
-                ['태클', stats.homeTackles, stats.awayTackles],
-                ['파울 / 오프사이드', `${stats.homeFouls} / ${stats.homeOffsides}`, `${stats.awayFouls} / ${stats.awayOffsides}`],
-                ['경고 / 퇴장', `🟨${stats.homeYellowCards} 🟥${stats.homeRedCards}`, `🟨${stats.awayYellowCards} 🟥${stats.awayRedCards}`],
-              ].map(([label, hVal, aVal]) => (
-                <div key={String(label)} className="grid grid-cols-3 items-center text-center">
-                  <span className="font-mono font-bold text-white">{hVal}</span>
-                  <span className="text-slate-400">{label}</span>
-                  <span className="font-mono font-bold text-white">{aVal}</span>
+                  ['점유율', `${homePossPct}%`, `${awayPossPct}%`, homePossPct, awayPossPct],
+                  ['기대 득점 (xG)', (stats.homeXG ?? 0).toFixed(2), (stats.awayXG ?? 0).toFixed(2), stats.homeXG ?? 0, stats.awayXG ?? 0],
+                  ['슈팅 (유효)', `${stats.homeShots} (${stats.homeShotsOnTarget})`, `${stats.awayShots} (${stats.awayShotsOnTarget})`, stats.homeShots, stats.awayShots],
+                  ['골대 강타', `${stats.homeWoodworkHits ?? 0}`, `${stats.awayWoodworkHits ?? 0}`, stats.homeWoodworkHits ?? 0, stats.awayWoodworkHits ?? 0],
+                  [
+                    '패스 (성공률)',
+                    `${stats.homePasses} (${Math.min(100, Math.round((stats.homePasses / Math.max(1, stats.homePassAttempts ?? stats.homePasses)) * 100))}%)`,
+                    `${stats.awayPasses} (${Math.min(100, Math.round((stats.awayPasses / Math.max(1, stats.awayPassAttempts ?? stats.awayPasses)) * 100))}%)`,
+                    stats.homePasses,
+                    stats.awayPasses,
+                  ],
+                  ['태클', `${stats.homeTackles}`, `${stats.awayTackles}`, stats.homeTackles, stats.awayTackles],
+                  ['파울 / 오프사이드', `${stats.homeFouls} / ${stats.homeOffsides}`, `${stats.awayFouls} / ${stats.awayOffsides}`, stats.homeFouls, stats.awayFouls],
+                  ['경고 / 퇴장', `🟨${stats.homeYellowCards} 🟥${stats.homeRedCards}`, `🟨${stats.awayYellowCards} 🟥${stats.awayRedCards}`, stats.homeYellowCards + stats.homeRedCards * 2, stats.awayYellowCards + stats.awayRedCards * 2],
+                ] as Array<[string, string, string, number, number]>
+              ).map(([label, hVal, aVal, hNum, aNum]) => {
+                const tot = hNum + aNum;
+                const hPct = tot > 0 ? Math.round((hNum / tot) * 100) : 50;
+                return (
+                  <div key={label} className="space-y-1">
+                    <div className="grid grid-cols-3 items-center text-center">
+                      <span className="font-mono font-bold text-white">{hVal}</span>
+                      <span className="text-[11px] font-semibold text-slate-400">{label}</span>
+                      <span className="font-mono font-bold text-white">{aVal}</span>
+                    </div>
+                    <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                      <div
+                        className="h-full transition-all"
+                        style={{ width: `${hPct}%`, backgroundColor: homeClub.emblemColor || '#10b981' }}
+                      />
+                      <div
+                        className="h-full transition-all"
+                        style={{ width: `${100 - hPct}%`, backgroundColor: awayClub.emblemColor || '#38bdf8' }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+              {stats.maxShotSpeedKmh ? (
+                <div className="pt-1 text-center font-mono text-[11px] font-black text-amber-300">
+                  🚀 경기 최고 슈팅 속도: {stats.maxShotSpeedKmh} km/h
                 </div>
-              ))}
+              ) : null}
             </div>
 
-            {/* EA FC 27 2D Pitch xG Shot Map & Live Attacking Momentum Wave Graph */}
-            {(matchPhase === 'halftime' || matchPhase === 'fulltime') && (
+            {/* EA FC 27 2D Pitch xG Shot Map, Activity Heatmap, Momentum Wave & Events Timeline */}
+            {(matchPhase === 'paused' || matchPhase === 'halftime' || matchPhase === 'fulltime') && (
               <MatchAnalyticsPanel
                 stats={stats}
                 homeName={getClubName(homeClub, useRealNames)}
                 awayName={getClubName(awayClub, useRealNames)}
                 homeColor={homeClub.emblemColor}
                 awayColor={awayClub.emblemColor}
+                goals={goals}
+                cards={cards}
               />
             )}
+
+            {/* Full-Time / Halftime Complete 22-Player Broadcast Match Ratings Sheet */}
+            {(matchPhase === 'halftime' || matchPhase === 'fulltime') &&
+              snapshot.allPlayerRatings &&
+              snapshot.allPlayerRatings.length > 0 && (
+                <div className="mt-4 rounded-xl border border-white/10 bg-[#070c16] p-3.5">
+                  <div className="mb-2 flex items-center justify-between text-[11px] font-black text-slate-200">
+                    <span>📋 양 팀 22명 선수 평점표 (MATCH RATINGS)</span>
+                    <span className="text-[10px] font-semibold text-amber-300">
+                      👑 MOTM: {snapshot.motmLeader?.name ?? '-'} ({snapshot.motmLeader?.rating.toFixed(1) ?? '-'})
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                    {(['home', 'away'] as const).map((tm) => {
+                      const list = [...(snapshot.allPlayerRatings ?? [])]
+                        .filter((r) => r.team === tm)
+                        .sort((a, b) => b.rating - a.rating);
+                      const clubLabel = tm === 'home' ? getClubName(homeClub, useRealNames) : getClubName(awayClub, useRealNames);
+                      return (
+                        <div key={tm} className="rounded-lg border border-white/10 bg-black/35 p-2">
+                          <div
+                            className={`mb-1.5 flex items-center justify-between text-[10px] font-black ${
+                              tm === 'home' ? 'text-emerald-300' : 'text-sky-300'
+                            }`}
+                          >
+                            <span>{clubLabel}</span>
+                            <span className="text-slate-400">평점</span>
+                          </div>
+                          <div className="max-h-40 space-y-1 overflow-y-auto pr-1 text-[10px]">
+                            {list.map((pl) => {
+                              const isMotm =
+                                snapshot.motmLeader &&
+                                snapshot.motmLeader.team === pl.team &&
+                                snapshot.motmLeader.number === pl.number &&
+                                snapshot.motmLeader.name === pl.name;
+                              const badgeCls =
+                                pl.rating >= 8.0
+                                  ? 'bg-emerald-400 text-slate-950'
+                                  : pl.rating >= 7.0
+                                  ? 'bg-sky-400/25 text-sky-200'
+                                  : pl.rating >= 6.0
+                                  ? 'bg-white/10 text-slate-200'
+                                  : 'bg-rose-500/25 text-rose-200';
+                              return (
+                                <div
+                                  key={pl.id}
+                                  className="flex items-center justify-between rounded bg-white/[0.03] px-2 py-1"
+                                >
+                                  <div className="flex min-w-0 items-center gap-1.5">
+                                    <span className="w-6 shrink-0 font-mono text-[9px] font-bold text-slate-400">
+                                      {pl.position}
+                                    </span>
+                                    <span className="truncate font-bold text-white">
+                                      {isMotm ? '👑 ' : ''}
+                                      {pl.isCaptain ? '© ' : ''}
+                                      #{pl.number} {pl.name}
+                                    </span>
+                                    {pl.goals > 0 && (
+                                      <span className="shrink-0 text-[9px] text-emerald-300">
+                                        {'⚽'.repeat(Math.min(3, pl.goals))}
+                                      </span>
+                                    )}
+                                    {pl.assists > 0 && (
+                                      <span className="shrink-0 text-[9px] text-sky-300">
+                                        🅰️{pl.assists}
+                                      </span>
+                                    )}
+                                    {pl.yellowCards > 0 && !pl.sentOff && <span>🟨</span>}
+                                    {pl.sentOff && <span>🟥</span>}
+                                  </div>
+                                  <span
+                                    className={`ml-2 shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] font-black ${badgeCls}`}
+                                  >
+                                    {pl.rating.toFixed(1)}
+                                  </span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
             {/* Full-Time Auto-Captured Match Highlights Reel (Goals · Super Saves · Woodwork · Red Cards) */}
             {matchPhase === 'fulltime' && matchHighlights.length > 0 && (
@@ -2482,15 +2667,15 @@ export const MatchHUD: React.FC = () => {
             {(matchPhase === 'paused' || matchPhase === 'halftime') && !isReferee && (
               <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-400/25 bg-black/35 px-3.5 py-2.5 text-xs">
                 <span className="font-black text-sky-300">📐 실시간 포메이션 변경</span>
-                <div className="flex gap-1.5">
-                  {(['4-3-3', '4-4-2', '4-2-3-1'] as FormationId[]).map((fm) => {
+                <div className="flex flex-wrap gap-1.5">
+                  {ALL_FORMATIONS.map((fm) => {
                     const activeFm =
                       userTeam === 'home' ? matchConfig.homeFormation : matchConfig.awayFormation;
                     return (
                       <button
                         key={fm}
                         onClick={() => setLiveUserFormation(fm)}
-                        className={`rounded-lg px-3 py-1 font-mono text-xs font-black transition ${
+                        className={`rounded-lg px-2.5 py-1 font-mono text-xs font-black transition ${
                           activeFm === fm
                             ? 'bg-sky-400 text-slate-950'
                             : 'bg-white/5 text-slate-300 hover:bg-white/15'

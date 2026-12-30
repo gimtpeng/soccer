@@ -27,7 +27,7 @@ import {
   getPlayerName,
 } from '../../data/leagues';
 import { FormationId, LeagueId, Position, TacticId } from '../../types/game';
-import { TACTICS } from '../../systems/ai/formations';
+import { ALL_FORMATIONS, TACTICS } from '../../systems/ai/formations';
 import { getPlayerTraits, TRAIT_MAP } from '../../systems/traits/playerTraits';
 import { PlayerPortrait } from './PlayerPortrait';
 import { FootballPhoneModal } from './FootballPhoneModal';
@@ -753,13 +753,13 @@ export const ManagerCareerHub: React.FC = () => {
         {tab === 'squad' && (
           <div className="mt-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-white/10 bg-[#0d1526] p-4">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <span className="text-xs font-bold text-slate-300">포메이션:</span>
-                {(['4-3-3', '4-4-2', '4-2-3-1'] as FormationId[]).map((f) => (
+                {ALL_FORMATIONS.map((f) => (
                   <button
                     key={f}
                     onClick={() => setManagerFormation(f)}
-                    className={`rounded-lg px-3 py-1.5 text-xs font-black ${
+                    className={`rounded-lg px-2.5 py-1.5 text-xs font-black ${
                       managerCareer.formation === f
                         ? 'bg-emerald-500 text-slate-950'
                         : 'bg-white/5 text-slate-300'

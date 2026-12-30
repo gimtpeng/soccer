@@ -11,6 +11,8 @@ import { Stadium } from '../canvas/Stadium';
 import { BroadcastPostFX } from '../canvas/BroadcastPostFX';
 import { HumanoidPlayer, HumanoidRenderState } from '../entities/HumanoidPlayer';
 import { footballAudio } from '../../systems/audio/soundEffects';
+import { stadiumFx } from '../../systems/stadiumFx';
+import { BALL_RADIUS } from '../../systems/physics/ballPhysics';
 
 type ReplayCamAngle = 'auto' | 'behind-goal' | 'low-turf' | 'free-orbit';
 
@@ -118,19 +120,24 @@ function HighlightReplayScene({
       }
     });
 
+    // Feed live replay ball coordinates to RealisticGoal so the 3D net physically ripples in Highlights Theater!
+    stadiumFx.ballX = bx;
+    stadiumFx.ballY = by;
+    stadiumFx.ballZ = bz;
+
     // Switchable 4-Angle 3D Broadcast Replay Camera (Auto / Behind Goal / Low Turf / Free Orbit!)
     if (camAngle !== 'free-orbit') {
       const goalSide = bx >= 0 ? 1 : -1;
       let desired: THREE.Vector3;
       if (camAngle === 'behind-goal') {
-        desired = new THREE.Vector3(goalSide * 56.4, 2.2, bz * 0.25 + 1.2);
+        desired = new THREE.Vector3(goalSide * 57.3, 2.45, THREE.MathUtils.clamp(bz * 0.3, -3.5, 3.5) + 1.1);
       } else if (camAngle === 'low-turf') {
-        desired = new THREE.Vector3(bx - goalSide * 7.5, 1.85, bz + 8.5);
+        desired = new THREE.Vector3(bx - goalSide * 7.5, 1.95, THREE.MathUtils.clamp(bz + 8.5, -26, 26));
       } else {
         desired =
           progressRef.current < 0.55
             ? new THREE.Vector3(bx * 0.85, 8.2, bz * 0.5 + 18)
-            : new THREE.Vector3(goalSide * 56.2, 2.3, bz * 0.3 + 1.4);
+            : new THREE.Vector3(goalSide * 57.2, 2.45, THREE.MathUtils.clamp(bz * 0.3, -3.5, 3.5) + 1.2);
       }
       camera.position.lerp(desired, Math.min(1, dt * 6));
       camera.lookAt(bx, Math.max(0.8, by), bz);
@@ -156,8 +163,8 @@ function HighlightReplayScene({
       </Physics>
 
       {/* Replay Ball */}
-      <mesh ref={ballMeshRef} position={[0, 0.22, 0]} castShadow>
-        <sphereGeometry args={[0.22, 18, 18]} />
+      <mesh ref={ballMeshRef} position={[0, BALL_RADIUS, 0]} castShadow>
+        <sphereGeometry args={[BALL_RADIUS, 24, 24]} />
         <meshStandardMaterial color="#ffffff" roughness={0.25} />
       </mesh>
 

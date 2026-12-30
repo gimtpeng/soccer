@@ -184,6 +184,20 @@ export const MatchEngine: React.FC = () => {
   const { homeLineup, awayLineup } = useMemo(() => {
     let hLineup = pickLineup(homeClub);
     let aLineup = pickLineup(awayClub);
+    if (matchConfig.customHomeStartingIds && matchConfig.customHomeStartingIds.length === 11) {
+      const map = new Map(homeClub.roster.map((p) => [p.id, p]));
+      const customH = matchConfig.customHomeStartingIds
+        .map((id) => map.get(id))
+        .filter((p): p is PlayerData => Boolean(p));
+      if (customH.length === 11) hLineup = customH;
+    }
+    if (matchConfig.customAwayStartingIds && matchConfig.customAwayStartingIds.length === 11) {
+      const map = new Map(awayClub.roster.map((p) => [p.id, p]));
+      const customA = matchConfig.customAwayStartingIds
+        .map((id) => map.get(id))
+        .filter((p): p is PlayerData => Boolean(p));
+      if (customA.length === 11) aLineup = customA;
+    }
     if (matchConfig.mode === 'manager-career' && managerCareer) {
       const map = new Map(managerCareer.customRoster.map((p) => [p.id, p]));
       const picked = managerCareer.startingIds
@@ -210,7 +224,16 @@ export const MatchEngine: React.FC = () => {
       hLineup[targetSlot] = playerCareer.player;
     }
     return { homeLineup: hLineup, awayLineup: aLineup };
-  }, [homeClub, awayClub, matchConfig.mode, managerCareer, playerCareer, matchSessionId]);
+  }, [
+    homeClub,
+    awayClub,
+    matchConfig.mode,
+    matchConfig.customHomeStartingIds,
+    matchConfig.customAwayStartingIds,
+    managerCareer,
+    playerCareer,
+    matchSessionId,
+  ]);
 
   const playersRef = useRef<RuntimePlayer[]>([]);
   const renderRefs = useRef<Array<React.MutableRefObject<HumanoidRenderState>>>([]);
@@ -431,6 +454,7 @@ export const MatchEngine: React.FC = () => {
   const hostStateAccumRef = useRef<number>(0);
   const weatherShiftCheckedRef = useRef(false);
   const gkChipHintCdRef = useRef(0);
+  const lateHeartbeatCdRef = useRef(0);
   const pendingOffsideRef = useRef<{
     team: 'home' | 'away';
     playerName: string;
@@ -896,6 +920,11 @@ export const MatchEngine: React.FC = () => {
         : sol.triggeredTrait === 'cross-poacher' || sol.triggeredTrait === 'power-header'
         ? 0.92
         : 0.55;
+      if (opts?.divingHeader) {
+        broadcastCommentary.trigger('diving-header', {
+          player: getPlayerName(kicker.data, useGameStore.getState().useRealNames),
+        });
+      }
       setSkillCallout(
         opts?.divingHeader
           ? '🦅 환상적인 다이빙 헤더!! (DIVING HEADER!)'
@@ -1333,7 +1362,7 @@ export const MatchEngine: React.FC = () => {
         return;
       }
 
-      if (key === 'h') {
+      if (key === '?' || code === 'Slash') {
         store.toggleControlsHelp();
         return;
       }
@@ -1348,12 +1377,8 @@ export const MatchEngine: React.FC = () => {
         return;
       }
 
-      if (key === 'v' || code === 'Tab') {
-        store.toggleCameraMode();
-        return;
-      }
-
       // Live Goal-Replay Speed (`1/2/3`) & Camera Angle (`V`) Controls!
+      // Checked BEFORE normal camera toggle so `V` switches replay angle cleanly.
       if (store.matchPhase === 'goal-replay') {
         if (key === '1') {
           stadiumFx.replaySpeed = 0.22;
@@ -1383,6 +1408,11 @@ export const MatchEngine: React.FC = () => {
           setSkillCallout(`🎥 리플레이 앵글: ${labels[next]}`);
           return;
         }
+      }
+
+      if (key === 'v' || code === 'Tab') {
+        store.toggleCameraMode();
+        return;
       }
 
       if (key === 't') {
@@ -1851,6 +1881,9 @@ export const MatchEngine: React.FC = () => {
             controlled.animTimer = skillDur + 0.04;
 
             setSkillCallout(`${moveIcon} ${moveName}!`);
+            if (moveId === 'rainbow' || moveId === 'elastico' || moveId === 'roulette') {
+              footballAudio.playCrowdOle();
+            }
             broadcastCommentary.trigger('skill', {
               player: getPlayerName(controlled.data, store.useRealNames),
               skillName: moveName,
@@ -4339,6 +4372,17 @@ export const MatchEngine: React.FC = () => {
     }
 
     if (gkChipHintCdRef.current > 0) gkChipHintCdRef.current = Math.max(0, gkChipHintCdRef.current - dt);
+    if (lateHeartbeatCdRef.current > 0) lateHeartbeatCdRef.current = Math.max(0, lateHeartbeatCdRef.current - dt);
+    // Late-Match Thriller Tension Heartbeat Drum (82'+ when score diff <= 1!)
+    if (
+      store.half === 2 &&
+      elapsedRatio >= 0.82 &&
+      Math.abs(store.homeScore - store.awayScore) <= 1 &&
+      lateHeartbeatCdRef.current <= 0
+    ) {
+      lateHeartbeatCdRef.current = 1.35;
+      footballAudio.playHeartbeatPulse();
+    }
 
     // Live GK 1-on-1 Rush Chip-Shot Sweet-Spot Tactical Alert!
     if (gkChipHintCdRef.current <= 0 && carrierIdRef.current && !isRefereeMode) {
@@ -4474,6 +4518,7 @@ export const MatchEngine: React.FC = () => {
             replayPlaybackTimerRef.current = 0;
             store.setMatchPhase('goal-replay');
             store.setReplayState(true, 0);
+            broadcastCommentary.trigger('var-offside', { player: po.playerName });
             store.setBanner(
               '🖥️ VAR 오프사이드 라인 판독',
               `${po.playerName} · 최종 수비수 기준 +${snap.offsideCm}cm 오프사이드 확인`
@@ -4625,6 +4670,7 @@ export const MatchEngine: React.FC = () => {
           footballAudio.playPostHit();
           footballAudio.playCrowdOoh();
           triggerPostVibration(bPos.x > 0 ? 1 : -1, 1.25);
+          triggerTurfBurst(bPos.x, Math.max(0.4, bPos.y), bPos.z, 'post-spark', bPos.x > 0 ? -1 : 1, 0);
           cameraFocusRef.current.shakeIntensity = 0.72;
           const shooter = lastTouchPlayerRef.current;
           if (shooter) {
@@ -5693,17 +5739,51 @@ export const MatchEngine: React.FC = () => {
         } else if (carrierIdRef.current === p.id) {
           const oppGoalX = attackDir * HALF_LENGTH;
           const distToGoal = Math.hypot(oppGoalX - p.x, p.z);
-          targetX = oppGoalX - attackDir * 12;
-          targetZ = p.z * 0.65;
-          aiWantSprint = distToGoal > 24;
+          const isWideWing = Math.abs(p.x - oppGoalX) < 28 && Math.abs(p.z) > 15.5;
+          targetX = oppGoalX - attackDir * (isWideWing ? 7.5 : 12);
+          targetZ = isWideWing ? p.z * 0.92 : p.z * 0.65;
+          aiWantSprint = distToGoal > 22;
 
           if (runAiDecision) {
-            if (distToGoal < 24 && Math.abs(p.z) < 16) {
+            const boxRunner = isWideWing
+              ? players.find(
+                  (m) =>
+                    m.team === p.team &&
+                    m.id !== p.id &&
+                    !m.sentOff &&
+                    m.rolePos !== 'GK' &&
+                    Math.abs(m.x - oppGoalX) < 16.5 &&
+                    Math.abs(m.z) < 12
+                )
+              : null;
+
+            // 1) Smart AI Wing Cross into Box (sets up real 3D Diving Headers & Volleys!)
+            if (isWideWing && boxRunner && Math.random() < (hasTrait(p.traits, 'whipped-pass') ? 0.72 : 0.48)) {
+              const cdx = boxRunner.x - p.x;
+              const cdz = boxRunner.z - p.z;
+              const cdLen = Math.hypot(cdx, cdz) || 1;
+              performKick(p, 'lob', 0.62 + Math.random() * 0.22, cdx / cdLen, cdz / cdLen, {
+                forcedTarget: boxRunner,
+              });
+            } else if (distToGoal < 25 && Math.abs(p.z) < 16.5) {
+              // 2) Trait-aware AI Finishing (Finesse Cut-In / Power Screamer / Low Driven!)
+              const hasFin = hasTrait(p.traits, 'finesse-plus') || hasTrait(p.traits, 'trivela');
+              const hasPow = hasTrait(p.traits, 'torpedo') || hasTrait(p.traits, 'knuckleball');
               const r = Math.random();
               const shotAct: Exclude<KickActionType, 'none'> =
-                r < 0.25 ? 'finesse' : r < 0.42 ? 'low-driven' : r < 0.55 ? 'power-shot' : 'shoot';
-              const aimZ = (Math.random() - 0.5) * (1.2 - diffProfile.shotAccuracy * 0.6);
-              performKick(p, shotAct, 0.55 + Math.random() * 0.35, attackDir, aimZ);
+                hasFin && r < 0.48
+                  ? 'finesse'
+                  : hasPow && r < 0.45
+                  ? 'power-shot'
+                  : r < 0.28
+                  ? 'finesse'
+                  : r < 0.44
+                  ? 'low-driven'
+                  : r < 0.58
+                  ? 'power-shot'
+                  : 'shoot';
+              const aimZ = (Math.random() - 0.5) * (1.15 - diffProfile.shotAccuracy * 0.58);
+              performKick(p, shotAct, 0.58 + Math.random() * 0.34, attackDir, aimZ);
             } else {
               let nearestOppD = Infinity;
               for (const o of players) {
@@ -5712,9 +5792,65 @@ export const MatchEngine: React.FC = () => {
                   if (d < nearestOppD) nearestOppD = d;
                 }
               }
-              if (nearestOppD < 5.5 || Math.random() < 0.38) {
+              // 3) AI 5-Star Real 3D Skill Move in 1v1 duels for elite dribblers!
+              const isSkiller =
+                hasTrait(p.traits, 'trickster') ||
+                hasTrait(p.traits, 'elastico-king') ||
+                p.data.stats.dri >= 86;
+              const inOppHalfAi = p.team === 'home' ? p.x > 0 : p.x < 0;
+              if (
+                isSkiller &&
+                inOppHalfAi &&
+                nearestOppD < 3.6 &&
+                nearestOppD > 1.35 &&
+                p.skillTimer <= 0 &&
+                p.stamina > 25 &&
+                Math.random() < (diffProfile.aiSpeedMult >= 0.98 ? 0.24 : 0.14)
+              ) {
+                const pool: SkillMoveId[] = hasTrait(p.traits, 'elastico-king')
+                  ? ['elastico', 'stepover', 'roulette']
+                  : hasTrait(p.traits, 'trickster')
+                  ? ['rainbow', 'elastico', 'roulette', 'stepover']
+                  : ['stepover', 'ball-roll', 'roulette', 'heel-flick'];
+                const chosen = pool[Math.floor(Math.random() * pool.length)];
+                const dur =
+                  chosen === 'rainbow'
+                    ? 0.74
+                    : chosen === 'roulette'
+                    ? 0.64
+                    : chosen === 'stepover'
+                    ? 0.58
+                    : 0.48;
+                const sfx = Math.sin(p.rotY);
+                const sfz = Math.cos(p.rotY);
+                p.activeSkill = chosen;
+                p.skillDuration = dur;
+                p.skillTimer = dur;
+                p.skillDirX = sfx;
+                p.skillDirZ = sfz;
+                p.skillSide = 1;
+                p.skillTouchMask = 0;
+                p.stamina = Math.max(0, p.stamina - 5);
+                p.anim = (`skill-${chosen}`) as AnimationState;
+                p.animTimer = dur + 0.04;
+                broadcastCommentary.trigger('skill', {
+                  player: getPlayerName(p.data, store.useRealNames),
+                  skillName:
+                    chosen === 'rainbow'
+                      ? '레인보우 플릭'
+                      : chosen === 'elastico'
+                      ? '엘라스티코'
+                      : chosen === 'roulette'
+                      ? '마르세유 턴'
+                      : chosen === 'stepover'
+                      ? '스텝오버'
+                      : chosen === 'heel-flick'
+                      ? '힐 투 힐'
+                      : '볼 롤',
+                });
+              } else if (nearestOppD < 5.5 || Math.random() < 0.38) {
                 const action: Exclude<KickActionType, 'none'> =
-                  Math.random() < 0.2 ? 'through' : Math.random() < 0.14 ? 'lob-through' : 'pass';
+                  Math.random() < 0.22 ? 'through' : Math.random() < 0.14 ? 'lob-through' : 'pass';
                 performKick(p, action, 0.45 + Math.random() * 0.35, attackDir, (Math.random() - 0.5) * 0.9);
               }
             }
@@ -6465,6 +6601,7 @@ export const MatchEngine: React.FC = () => {
       setPieceGraceTimerRef.current > 0
     );
     if (bounds.kind === 'goal' && bounds.scoringTeam) {
+      footballAudio.playNetSwish();
       footballAudio.playWhistle('long');
       footballAudio.playCrowdGoal();
       const goalSide: 1 | -1 = bounds.scoringTeam === 'home' ? 1 : -1;
@@ -6488,7 +6625,7 @@ export const MatchEngine: React.FC = () => {
       });
       if (replayBufferRef.current.length > 210) replayBufferRef.current.shift();
 
-      // Physical Goal Net Localized Pocket Impact + Stadium GOAL LED Takeover + Touchline Manager Reactions!
+      // Physical Goal Net Localized Pocket Impact + Net Chalk Mist + Twin Goal Pyrotechnic Confetti Fountains!
       triggerGoalNetBillow(
         goalSide,
         1.45,
@@ -6496,6 +6633,25 @@ export const MatchEngine: React.FC = () => {
         curBallPos.z
       );
       const goalClubCol = bounds.scoringTeam === 'home' ? homeClub.emblemColor : awayClub.emblemColor;
+      triggerTurfBurst(curBallPos.x, Math.max(0.35, curBallPos.y), curBallPos.z, 'net-dust', goalSide, 0);
+      triggerTurfBurst(
+        goalSide * (HALF_LENGTH + GOAL_DEPTH + 0.9),
+        0.35,
+        -GOAL_HALF_WIDTH - 1.25,
+        'goal-pyro',
+        -goalSide * 0.4,
+        0.3,
+        goalClubCol
+      );
+      triggerTurfBurst(
+        goalSide * (HALF_LENGTH + GOAL_DEPTH + 0.9),
+        0.35,
+        GOAL_HALF_WIDTH + 1.25,
+        'goal-pyro',
+        -goalSide * 0.4,
+        -0.3,
+        goalClubCol
+      );
       const goalScorerPreview =
         lastTouchPlayerRef.current && lastTouchPlayerRef.current.team === bounds.scoringTeam
           ? getPlayerName(lastTouchPlayerRef.current.data, store.useRealNames)
@@ -6651,6 +6807,14 @@ export const MatchEngine: React.FC = () => {
         });
       }
 
+      const goalDistanceM = Number(Math.hypot(goalSide * HALF_LENGTH - scorer.x, scorer.z).toFixed(1));
+      const goalSpeedKmh = lastShotTelemetryRef.current?.speedKmh;
+      if (goalDistanceM >= 23 && !willDisallow) {
+        setSkillCallout(
+          `🚀 초장거리 원더골!! ${goalDistanceM}m${goalSpeedKmh ? ` · ${goalSpeedKmh} km/h` : ''}!!`
+        );
+      }
+
       store.triggerGoal(
         bounds.scoringTeam,
         getPlayerName(scorer.data, store.useRealNames),
@@ -6670,6 +6834,8 @@ export const MatchEngine: React.FC = () => {
           roamTimeLeft: 5.0,
           isUserGoal,
           signatureId: defaultCeleb,
+          goalDistanceM,
+          shotSpeedKmh: goalSpeedKmh,
         }
       );
       const prevScoreDiff =
@@ -6896,15 +7062,28 @@ export const MatchEngine: React.FC = () => {
           THREE.MathUtils.clamp(territoryPressure * 0.65 + possBias * 0.45, -1, 1).toFixed(2)
         );
 
+        const hmCol = Math.max(
+          0,
+          Math.min(11, Math.floor(((curBallPos.x + HALF_LENGTH) / (HALF_LENGTH * 2)) * 12))
+        );
+        const hmRow = Math.max(
+          0,
+          Math.min(7, Math.floor(((curBallPos.z + HALF_WIDTH) / (HALF_WIDTH * 2)) * 8))
+        );
+        const hmIdx = hmRow * 12 + hmCol;
+
         store.updateStats((st) => {
           const timeline = [...(st.momentumTimeline ?? [])];
           while (timeline.length <= bucketIdx) timeline.push(0);
           timeline[bucketIdx] = Number((timeline[bucketIdx] * 0.72 + sampleVal * 0.28).toFixed(2));
+          const hm = st.heatmapGrid && st.heatmapGrid.length === 96 ? [...st.heatmapGrid] : new Array(96).fill(0);
+          hm[hmIdx] = (hm[hmIdx] ?? 0) + 1;
           return {
             ...st,
             homePossessionTicks: st.homePossessionTicks + hAdd,
             awayPossessionTicks: st.awayPossessionTicks + aAdd,
             momentumTimeline: timeline,
+            heatmapGrid: hm,
           };
         });
       }
@@ -7044,6 +7223,20 @@ export const MatchEngine: React.FC = () => {
             goals: pl.goals,
             assists: pl.assists,
           })),
+        allPlayerRatings: players.map((pl) => ({
+          id: pl.id,
+          name: getPlayerName(pl.data, store.useRealNames),
+          number: pl.data.number,
+          position: pl.rolePos,
+          team: pl.team,
+          rating: Number(Math.min(10, Math.max(4.0, pl.matchRating + pl.goals * 0.45 + pl.assists * 0.25)).toFixed(1)),
+          goals: pl.goals,
+          assists: pl.assists,
+          yellowCards: pl.yellowCards,
+          sentOff: pl.sentOff,
+          stamina: Math.round(pl.stamina),
+          isCaptain: Boolean(pl.isCaptain),
+        })),
         giantKillingTeam: giantKillingTeamRef.current,
         injuryCautionText:
           isPlayerCareer && (playerCareer?.comebackCautionMatches ?? 0) > 0 && playerCareer?.injuryPart
@@ -7073,12 +7266,24 @@ export const MatchEngine: React.FC = () => {
     }
   });
 
+  const homeKit = useMemo(() => {
+    const v = matchConfig.homeKitVariant ?? 'home';
+    if (v === 'third' && homeClub.thirdKit) return homeClub.thirdKit;
+    if (v === 'away') return homeClub.awayKit;
+    return homeClub.homeKit;
+  }, [homeClub, matchConfig.homeKitVariant]);
+
   const awayKit = useMemo(() => {
-    const c1 = new THREE.Color(homeClub.homeKit.primary);
+    if (matchConfig.awayKitVariant) {
+      if (matchConfig.awayKitVariant === 'third' && awayClub.thirdKit) return awayClub.thirdKit;
+      if (matchConfig.awayKitVariant === 'away') return awayClub.awayKit;
+      return awayClub.homeKit;
+    }
+    const c1 = new THREE.Color(homeKit.primary);
     const c2 = new THREE.Color(awayClub.homeKit.primary);
     const dist = Math.hypot(c1.r - c2.r, c1.g - c2.g, c1.b - c2.b);
     return dist < 0.45 ? awayClub.awayKit : awayClub.homeKit;
-  }, [homeClub, awayClub]);
+  }, [homeKit, awayClub, matchConfig.awayKitVariant]);
 
   return (
     <>
@@ -7108,7 +7313,7 @@ export const MatchEngine: React.FC = () => {
       {playersRef.current.map((p, idx) => (
         <HumanoidPlayer
           key={`${p.id}-${p.data.id}`}
-          kit={p.team === 'home' ? homeClub.homeKit : awayKit}
+          kit={p.team === 'home' ? homeKit : awayKit}
           skinTone={p.data.skinTone}
           hairColor={p.data.hairColor}
           heightCm={p.data.heightCm}

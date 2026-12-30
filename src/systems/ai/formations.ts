@@ -8,6 +8,26 @@ export interface FormationSlot {
   z: number;
 }
 
+export const ALL_FORMATIONS: FormationId[] = [
+  '4-3-3',
+  '4-4-2',
+  '4-2-3-1',
+  '3-5-2',
+  '5-3-2',
+  '3-4-3',
+  '4-1-4-1',
+];
+
+export const FORMATION_DESCRIPTIONS: Record<FormationId, string> = {
+  '4-3-3': '측면 윙어 돌파 · 균형형 공격',
+  '4-4-2': '투톱 압박 · 클래식 두 줄 수비',
+  '4-2-3-1': '더블 볼란치 · 공미 창의력 극대화',
+  '3-5-2': '쓰리백 · 윙백 폭넓은 중원 지배',
+  '5-3-2': '파이브백 잠그기 · 날카로운 역습 투톱',
+  '3-4-3': '전방 쓰리톱 하이프레싱 · 초공격형',
+  '4-1-4-1': '원볼란치 앵커 · 탄탄한 미드필드 밀집',
+};
+
 export const FORMATIONS: Record<FormationId, FormationSlot[]> = {
   '4-3-3': [
     { role: 'GK', x: -49.5, z: 0 },
@@ -46,6 +66,58 @@ export const FORMATIONS: Record<FormationId, FormationSlot[]> = {
     { role: 'LW', x: 8, z: -21 },
     { role: 'CAM', x: 9, z: 0 },
     { role: 'RW', x: 8, z: 21 },
+    { role: 'ST', x: 24, z: 0 },
+  ],
+  '3-5-2': [
+    { role: 'GK', x: -49.5, z: 0 },
+    { role: 'CB', x: -36, z: -14 },
+    { role: 'CB', x: -38, z: 0 },
+    { role: 'CB', x: -36, z: 14 },
+    { role: 'LB', x: -12, z: -24 },
+    { role: 'CDM', x: -20, z: 0 },
+    { role: 'CM', x: -4, z: -10 },
+    { role: 'CM', x: -4, z: 10 },
+    { role: 'RB', x: -12, z: 24 },
+    { role: 'ST', x: 21, z: -9 },
+    { role: 'ST', x: 21, z: 9 },
+  ],
+  '5-3-2': [
+    { role: 'GK', x: -49.5, z: 0 },
+    { role: 'LB', x: -30, z: -24 },
+    { role: 'CB', x: -37, z: -12 },
+    { role: 'CB', x: -39, z: 0 },
+    { role: 'CB', x: -37, z: 12 },
+    { role: 'RB', x: -30, z: 24 },
+    { role: 'CM', x: -12, z: -12 },
+    { role: 'CDM', x: -18, z: 0 },
+    { role: 'CM', x: -12, z: 12 },
+    { role: 'ST', x: 19, z: -9 },
+    { role: 'ST', x: 19, z: 9 },
+  ],
+  '3-4-3': [
+    { role: 'GK', x: -49.5, z: 0 },
+    { role: 'CB', x: -35, z: -15 },
+    { role: 'CB', x: -37, z: 0 },
+    { role: 'CB', x: -35, z: 15 },
+    { role: 'LB', x: -10, z: -23 },
+    { role: 'CM', x: -14, z: -8 },
+    { role: 'CM', x: -14, z: 8 },
+    { role: 'RB', x: -10, z: 23 },
+    { role: 'LW', x: 17, z: -19 },
+    { role: 'RW', x: 17, z: 19 },
+    { role: 'ST', x: 25, z: 0 },
+  ],
+  '4-1-4-1': [
+    { role: 'GK', x: -49.5, z: 0 },
+    { role: 'LB', x: -34, z: -22 },
+    { role: 'CB', x: -37, z: -8 },
+    { role: 'CB', x: -37, z: 8 },
+    { role: 'RB', x: -34, z: 22 },
+    { role: 'CDM', x: -22, z: 0 },
+    { role: 'LW', x: 4, z: -22 },
+    { role: 'CM', x: -2, z: -9 },
+    { role: 'CM', x: -2, z: 9 },
+    { role: 'RW', x: 4, z: 22 },
     { role: 'ST', x: 24, z: 0 },
   ],
 };

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ClubData, FormationId, PlayerData } from '../../types/game';
+import { ClubData, FormationId, KitColors, PlayerData } from '../../types/game';
 import { FORMATIONS } from '../../systems/ai/formations';
 import { getPlayerName } from '../../data/leagues';
 
@@ -9,6 +9,10 @@ interface FormationPitchBoardProps {
   homeFormation: FormationId;
   awayFormation: FormationId;
   useRealNames: boolean;
+  homeKit?: KitColors;
+  awayKit?: KitColors;
+  homeLineup?: PlayerData[];
+  awayLineup?: PlayerData[];
 }
 
 /**
@@ -21,7 +25,15 @@ export const FormationPitchBoard: React.FC<FormationPitchBoardProps> = ({
   homeFormation,
   awayFormation,
   useRealNames,
+  homeKit,
+  awayKit,
+  homeLineup,
+  awayLineup,
 }) => {
+  const hKit = homeKit ?? homeClub.homeKit;
+  const aKit = awayKit ?? awayClub.homeKit;
+  const hRoster = homeLineup && homeLineup.length === 11 ? homeLineup : homeClub.roster;
+  const aRoster = awayLineup && awayLineup.length === 11 ? awayLineup : awayClub.roster;
   const [hovered, setHovered] = useState<{ side: 'home' | 'away'; player: PlayerData; role: string } | null>(
     null
   );
@@ -39,8 +51,8 @@ export const FormationPitchBoard: React.FC<FormationPitchBoardProps> = ({
     };
   };
 
-  const hRat = calcRatings(homeClub);
-  const aRat = calcRatings(awayClub);
+  const hRat = calcRatings({ ...homeClub, roster: hRoster });
+  const aRat = calcRatings({ ...awayClub, roster: aRoster });
 
   // Map home formation (-50..+30 -> left half 18..146) and away formation mirrored (right half 174..302)
   const mapHomeX = (x: number) => 18 + ((x + 52) / 84) * 124;
@@ -77,7 +89,7 @@ export const FormationPitchBoard: React.FC<FormationPitchBoardProps> = ({
 
         {/* Home 11 Players */}
         {homeSlots.map((slot, i) => {
-          const pl = homeClub.roster[i];
+          const pl = hRoster[i];
           const cx = mapHomeX(slot.x);
           const cy = mapY(slot.z);
           const isHov = hovered?.side === 'home' && hovered.player.id === pl?.id;
@@ -98,8 +110,8 @@ export const FormationPitchBoard: React.FC<FormationPitchBoardProps> = ({
                 cx={cx}
                 cy={cy}
                 r={7.2}
-                fill={i === 0 ? '#84cc16' : homeClub.homeKit.primary}
-                stroke="#ffffff"
+                fill={i === 0 ? '#84cc16' : hKit.primary}
+                stroke={hKit.secondary || '#ffffff'}
                 strokeWidth={1.3}
               />
               <text
@@ -118,7 +130,7 @@ export const FormationPitchBoard: React.FC<FormationPitchBoardProps> = ({
 
         {/* Away 11 Players */}
         {awaySlots.map((slot, i) => {
-          const pl = awayClub.roster[i];
+          const pl = aRoster[i];
           const cx = mapAwayX(slot.x);
           const cy = mapY(-slot.z);
           const isHov = hovered?.side === 'away' && hovered.player.id === pl?.id;
@@ -139,8 +151,8 @@ export const FormationPitchBoard: React.FC<FormationPitchBoardProps> = ({
                 cx={cx}
                 cy={cy}
                 r={7.2}
-                fill={i === 0 ? '#facc15' : awayClub.homeKit.primary}
-                stroke="#0f172a"
+                fill={i === 0 ? '#facc15' : aKit.primary}
+                stroke={aKit.secondary || '#0f172a'}
                 strokeWidth={1.3}
               />
               <text

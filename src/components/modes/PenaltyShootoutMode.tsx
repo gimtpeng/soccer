@@ -12,6 +12,8 @@ import {
   getLeagueName,
   getPlayerName,
 } from '../../data/leagues';
+import { NATIONAL_CLUBS, NATIONAL_FLAG_MAP } from '../../data/nationalTeams';
+import { ICON_CLUBS } from '../../data/icons';
 import {
   BallTrailKind,
   ClubData,
@@ -22,6 +24,7 @@ import {
 } from '../../types/game';
 import {
   BALL_RADIUS,
+  GOAL_DEPTH,
   GOAL_HALF_WIDTH,
   GOAL_HEIGHT,
   HALF_LENGTH,
@@ -30,7 +33,9 @@ import {
 import { getPlayerTraits, getSignatureCelebration, TRAIT_MAP } from '../../systems/traits/playerTraits';
 import { footballAudio } from '../../systems/audio/soundEffects';
 import { broadcastCommentary } from '../../systems/audio/commentaryEngine';
-import { triggerGoalNetBillow, triggerPostVibration } from '../../systems/stadiumFx';
+import { stadiumFx, triggerGoalNetBillow, triggerPostVibration } from '../../systems/stadiumFx';
+
+type PkLeagueTab = LeagueId | 'national' | 'icons';
 import { Stadium } from '../canvas/Stadium';
 import { BroadcastPostFX } from '../canvas/BroadcastPostFX';
 import { HumanoidPlayer, HumanoidRenderState } from '../entities/HumanoidPlayer';
@@ -340,7 +345,30 @@ const Penalty3DEngine: React.FC<Penalty3DProps> = ({
       }
     }
 
-    // Animate GK diving toward gkTargetZ & evaluate save / goal!
+    // Soft Zero-Bounce Net Pocket Capture after goal is resolved!
+    if (f.resolved && body) {
+      const bpPost = body.translation();
+      if (bpPost.x > HALF_LENGTH + 0.12 && Math.abs(bpPost.z) < GOAL_HALF_WIDTH && bpPost.y < GOAL_HEIGHT) {
+        const bvPost = body.linvel();
+        const maxNetX = HALF_LENGTH + GOAL_DEPTH - 0.24;
+        const clampedX = THREE.MathUtils.clamp(bpPost.x, HALF_LENGTH + 0.34, maxNetX);
+        const clampedZ = THREE.MathUtils.clamp(bpPost.z, -GOAL_HALF_WIDTH + 0.22, GOAL_HALF_WIDTH - 0.22);
+        body.setTranslation({ x: clampedX, y: Math.max(BALL_RADIUS, bpPost.y), z: clampedZ }, true);
+        body.setLinvel(
+          {
+            x: bvPost.x < 0 ? 0 : bvPost.x * Math.max(0, 1 - dt * 6),
+            y: bpPost.y <= BALL_RADIUS + 0.06 && bvPost.y < 0 ? 0 : bvPost.y * 0.85,
+            z: bvPost.z * Math.max(0, 1 - dt * 5),
+          },
+          true
+        );
+        stadiumFx.ballX = clampedX;
+        stadiumFx.ballY = Math.max(BALL_RADIUS, bpPost.y);
+        stadiumFx.ballZ = clampedZ;
+      }
+    }
+
+    // Animate GK diving toward gkTargetZ & evaluate 100% physical save / goal!
     if (f.launched && !f.resolved && body) {
       f.timer += dt;
       // Subtle finesse curl
@@ -348,19 +376,27 @@ const Penalty3DEngine: React.FC<Penalty3DProps> = ({
         body.applyImpulse({ x: 0, y: 0, z: f.curveAccel * 0.45 * dt }, true);
       }
 
-      gkStateRef.current.z = THREE.MathUtils.lerp(gkStateRef.current.z, f.gkTargetZ, Math.min(1, dt * 7.5));
+      const shortGkBonus = THREE.MathUtils.clamp((194 - gk.heightCm) / 14, 0, 1.2);
+      gkStateRef.current.z = THREE.MathUtils.lerp(
+        gkStateRef.current.z,
+        f.gkTargetZ,
+        Math.min(1, dt * (7.8 + shortGkBonus * 1.8))
+      );
       if (Math.abs(f.gkTargetZ) > 0.35 && gkStateRef.current.anim !== 'gk-roar') {
         gkStateRef.current.anim = f.gkTargetZ > 0 ? 'dive-left' : 'dive-right';
       }
       const bp = body.translation();
+      stadiumFx.ballX = bp.x;
+      stadiumFx.ballY = bp.y;
+      stadiumFx.ballZ = bp.z;
 
-      // GK Save check as ball reaches goal line!
+      // 100% Physical Diving GK Glove Contact Save (Zero RNG + Short GK Dive Reach Boost!)
       if (!f.saveChecked && bp.x >= GK_X - 0.7 && bp.x <= HALF_LENGTH + 0.2) {
         f.saveChecked = true;
         const distZ = Math.abs(bp.z - gkStateRef.current.z);
-        const reach = isUserAttacking ? 1.25 : 1.55; // slightly rewarding reach when user plays GK!
-        const speedHard = f.shotSpeedKmh > 145 ? 0.5 : 1.0;
-        if (distZ < reach && bp.y < GOAL_HEIGHT && Math.random() < 0.88 * speedHard) {
+        const reach = (isUserAttacking ? 1.32 : 1.62) * (1 + shortGkBonus * 0.18);
+        const maxSaveY = 2.32 + shortGkBonus * 0.12;
+        if (distZ < reach && bp.y >= -0.05 && bp.y <= maxSaveY) {
           // SAVED! Deflect ball away!
           body.setLinvel(
             {
@@ -385,6 +421,8 @@ const Penalty3DEngine: React.FC<Penalty3DProps> = ({
         f.resolved = true;
         const isGoal = Math.abs(bp.z) < GOAL_HALF_WIDTH - 0.08 && bp.y < GOAL_HEIGHT - 0.05;
         if (isGoal) {
+          const vel = body.linvel();
+          body.setLinvel({ x: Math.min(6.0, Math.max(2.0, vel.x * 0.3)), y: vel.y * 0.4, z: vel.z * 0.4 }, true);
           footballAudio.playNetSwish();
           footballAudio.playCrowdGoal();
           triggerGoalNetBillow(1, 1.35, bp.y, bp.z);
@@ -468,8 +506,8 @@ export const PenaltyShootoutMode: React.FC = () => {
   const [started, setStarted] = useState(false);
 
   // Setup state
-  const [myLeague, setMyLeague] = useState<LeagueId>('epl');
-  const [oppLeague, setOppLeague] = useState<LeagueId>('laliga');
+  const [myLeague, setMyLeague] = useState<PkLeagueTab>('epl');
+  const [oppLeague, setOppLeague] = useState<PkLeagueTab>('laliga');
   const [myClubId, setMyClubId] = useState('arsenal');
   const [oppClubId, setOppClubId] = useState('real-madrid');
   const [difficulty, setDifficulty] = useState<DifficultyId>('professional');
@@ -707,9 +745,14 @@ export const PenaltyShootoutMode: React.FC = () => {
               ['내 팀 선택', myLeague, setMyLeague, myClubId, setMyClubId],
               ['상대 AI 팀 선택', oppLeague, setOppLeague, oppClubId, setOppClubId],
             ].map(([title, lgId, setLg, cId, setC]) => {
-              const leagueId = lgId as LeagueId;
+              const leagueId = lgId as PkLeagueTab;
               const clubId = cId as string;
-              const clubs = LEAGUE_MAP[leagueId].clubs;
+              const clubs =
+                leagueId === 'icons'
+                  ? ICON_CLUBS
+                  : leagueId === 'national'
+                  ? NATIONAL_CLUBS
+                  : LEAGUE_MAP[leagueId].clubs;
               return (
                 <div key={String(title)} className="rounded-2xl border border-white/10 bg-[#0d1526] p-5">
                   <div className="text-xs font-black text-emerald-400">{String(title)}</div>
@@ -718,7 +761,7 @@ export const PenaltyShootoutMode: React.FC = () => {
                       <button
                         key={l.id}
                         onClick={() => {
-                          (setLg as (v: LeagueId) => void)(l.id);
+                          (setLg as (v: PkLeagueTab) => void)(l.id);
                           (setC as (v: string) => void)(l.clubs[0].id);
                         }}
                         className={`rounded-lg px-2 py-1 text-[11px] font-bold ${
@@ -728,6 +771,30 @@ export const PenaltyShootoutMode: React.FC = () => {
                         {getLeagueName(l, useRealNames).split(' ')[0]}
                       </button>
                     ))}
+                    <button
+                      onClick={() => {
+                        (setLg as (v: PkLeagueTab) => void)('national');
+                        (setC as (v: string) => void)(NATIONAL_CLUBS[0].id);
+                      }}
+                      className={`rounded-lg px-2 py-1 text-[11px] font-bold ${
+                        leagueId === 'national' ? 'bg-amber-400 text-slate-950' : 'bg-white/5 text-amber-200'
+                      }`}
+                    >
+                      🌍 국가대표
+                    </button>
+                    <button
+                      onClick={() => {
+                        (setLg as (v: PkLeagueTab) => void)('icons');
+                        (setC as (v: string) => void)(ICON_CLUBS[0].id);
+                      }}
+                      className={`rounded-lg px-2 py-1 text-[11px] font-black ${
+                        leagueId === 'icons'
+                          ? 'bg-gradient-to-r from-amber-300 to-yellow-500 text-slate-950'
+                          : 'border border-amber-400/40 bg-amber-500/15 text-amber-300'
+                      }`}
+                    >
+                      👑 아이콘
+                    </button>
                   </div>
                   <div className="mt-3 grid max-h-56 grid-cols-2 gap-1.5 overflow-y-auto pr-1">
                     {clubs.map((c) => (
@@ -741,7 +808,10 @@ export const PenaltyShootoutMode: React.FC = () => {
                         }`}
                       >
                         <span className="h-4 w-1.5 rounded-full" style={{ backgroundColor: c.emblemColor }} />
-                        <span className="truncate">{getClubName(c, useRealNames)}</span>
+                        <span className="truncate">
+                          {NATIONAL_FLAG_MAP[c.id] ? `${NATIONAL_FLAG_MAP[c.id]} ` : ''}
+                          {getClubName(c, useRealNames)}
+                        </span>
                       </button>
                     ))}
                   </div>

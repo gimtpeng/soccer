@@ -9,6 +9,7 @@ import { Stadium } from '../canvas/Stadium';
 import { HumanoidPlayer, HumanoidRenderState } from '../entities/HumanoidPlayer';
 import {
   BALL_RADIUS,
+  GOAL_DEPTH,
   GOAL_HALF_WIDTH,
   GOAL_HEIGHT,
   HALF_LENGTH,
@@ -16,7 +17,7 @@ import {
 } from '../../systems/physics/ballPhysics';
 import { footballAudio } from '../../systems/audio/soundEffects';
 import { stadiumFx, triggerGoalLedTakeover, triggerTimedFinishRing, triggerTurfBurst } from '../../systems/stadiumFx';
-import { AnimationState, ClubData, PlayerData, TimeOfDay } from '../../types/game';
+import { AnimationState, ClubData, PlayerData, SkillMoveId, TimeOfDay } from '../../types/game';
 
 interface ArenaHudState {
   score: number;
@@ -36,6 +37,8 @@ interface TargetRingPos {
 }
 
 const ARENA_STARS: Array<{ clubId: string; label: string }> = [
+  { clubId: 'fc-icons-xi', label: '👑 월드 아이콘' },
+  { clubId: 'korea-alltime-icons', label: '🇰🇷 한국 레전드' },
   { clubId: 'tottenham', label: '토트넘 에이스' },
   { clubId: 'real-madrid', label: '레알 마드리드' },
   { clubId: 'man-city', label: '맨체스터 시티' },
@@ -50,6 +53,7 @@ interface ArenaWorldProps {
   timeOfDay: TimeOfDay;
   gkEnabled: boolean;
   resetSignal: number;
+  crossSignal: number;
   onEvent: (patch: Partial<ArenaHudState>, bpReward?: number) => void;
 }
 
@@ -59,6 +63,7 @@ const ArenaWorld: React.FC<ArenaWorldProps> = ({
   timeOfDay,
   gkEnabled,
   resetSignal,
+  crossSignal,
   onEvent,
 }) => {
   const { camera } = useThree();
@@ -120,6 +125,14 @@ const ArenaWorld: React.FC<ArenaWorldProps> = ({
     animTimer: 0,
     anim: 'idle' as AnimationState,
     slideTimer: 0,
+    skillTimer: 0,
+    skillDur: 0.48,
+    activeSkill: null as SkillMoveId | null,
+    skillDirX: 1,
+    skillDirZ: 0,
+    skillMask: 0,
+    crossActive: false,
+    netTrapped: false,
     charging: false,
     charge: 0,
     chargeKind: 'shoot' as 'shoot' | 'finesse' | 'power' | 'chip',
@@ -145,6 +158,10 @@ const ArenaWorld: React.FC<ArenaWorldProps> = ({
     p.rotY = Math.atan2(toGoalX, toGoalZ);
     p.hasBall = true;
     p.shotActive = false;
+    p.crossActive = false;
+    p.netTrapped = false;
+    p.skillTimer = 0;
+    p.activeSkill = null;
     p.resetDelay = 0;
     p.charging = false;
     p.charge = 0;
@@ -164,9 +181,46 @@ const ArenaWorld: React.FC<ArenaWorldProps> = ({
     };
   };
 
+  const launchTrainingCross = () => {
+    const p = physRef.current;
+    // Position attacker near penalty spot & launch a whipped wing cross for Diving Header / Bicycle Kick practice!
+    const fromRightWing = Math.random() < 0.5;
+    p.px = HALF_LENGTH - 12.5;
+    p.pz = fromRightWing ? -3.0 : 3.0;
+    p.pvx = 0;
+    p.pvz = 0;
+    p.rotY = Math.PI / 2;
+    p.hasBall = false;
+    p.shotActive = false;
+    p.crossActive = true;
+    p.netTrapped = false;
+    p.skillTimer = 0;
+    p.activeSkill = null;
+    p.charging = false;
+    p.charge = 0;
+    p.resetDelay = 0;
+    p.bx = HALF_LENGTH - 11.2;
+    p.by = 0.35;
+    p.bz = fromRightWing ? 17.5 : -17.5;
+    p.bvx = -0.7;
+    p.bvy = 6.9;
+    p.bvz = fromRightWing ? -13.4 : 13.4;
+    p.spinY = 0;
+    footballAudio.playKick('shoot');
+    onEvent({
+      lastCallout: '🍌 택배 크로스 발사!! 타이밍 맞춰 D(다이빙 헤더) 또는 C+D(오버헤드킥)!',
+      charge: 0,
+      timedGrade: '',
+    });
+  };
+
   useEffect(() => {
     spawnDrillSpot(resetSignal > 0);
   }, [resetSignal]);
+
+  useEffect(() => {
+    if (crossSignal > 0) launchTrainingCross();
+  }, [crossSignal]);
 
   useEffect(() => {
     const onDown = (e: KeyboardEvent) => {
@@ -184,6 +238,51 @@ const ArenaWorld: React.FC<ArenaWorldProps> = ({
         onEvent({ lastCallout: '⚽ 새 슈팅 포지션 리셋!', charge: 0, timedGrade: '' });
         return;
       }
+      if (k === 'x') {
+        launchTrainingCross();
+        return;
+      }
+      // Diving Header / Overhead Bicycle Kick / Volley on incoming Cross Machine delivery!
+      if (k === 'd' && !p.hasBall && p.crossActive && p.by >= 0.45 && p.by <= 2.6) {
+        const distAir = Math.hypot(p.px - p.bx, p.pz - p.bz);
+        if (distAir < 4.5) {
+          const isOverhead = keysRef.current.has('c') || keysRef.current.has('shift') || keysRef.current.has('q');
+          const aimZ =
+            (keysRef.current.has('ArrowUp') ? -1 : 0) + (keysRef.current.has('ArrowDown') ? 1 : 0);
+          const targetGoalZ = THREE.MathUtils.clamp(
+            (aimZ !== 0 ? aimZ : Math.sign(p.targetRing.z)) * 2.8,
+            -GOAL_HALF_WIDTH + 0.35,
+            GOAL_HALF_WIDTH - 0.35
+          );
+          const dx = HALF_LENGTH - p.bx;
+          const dz = targetGoalZ - p.bz;
+          const len = Math.hypot(dx, dz) || 1;
+          const spd = isOverhead ? 35 : 31;
+          p.crossActive = false;
+          p.shotActive = true;
+          p.bvx = (dx / len) * spd;
+          p.bvz = (dz / len) * spd;
+          p.bvy = isOverhead ? 4.4 : 1.9;
+          p.spinY = 0;
+          p.rotY = Math.atan2(dx, dz);
+          p.anim = isOverhead ? 'overhead' : 'diving-header';
+          p.animTimer = isOverhead ? 0.68 : 0.72;
+          if (!isOverhead) {
+            p.pvx = (dx / len) * 7.8;
+            p.pvz = (dz / len) * 7.8;
+            triggerTurfBurst(p.px, 0.06, p.pz, 'slide', dx / len, dz / len);
+          }
+          footballAudio.playKick(isOverhead ? 'power' : 'header');
+          onEvent({
+            lastSpeedKmh: Math.round(spd * 3.25),
+            timedGrade: 'GREEN PERFECT!',
+            lastCallout: isOverhead
+              ? '🤸 아크로바틱 오버헤드 바이시클 킥!!'
+              : '🦅 환상적인 3D 다이빙 헤더 피니시!!',
+          });
+          return;
+        }
+      }
       if (k === 'd' && p.hasBall && !p.charging) {
         const isPower = keysRef.current.has('c') || keysRef.current.has('shift');
         const isFinesse = keysRef.current.has('z');
@@ -191,14 +290,50 @@ const ArenaWorld: React.FC<ArenaWorldProps> = ({
         p.charging = true;
         p.charge = 0.14;
         p.chargeKind = isPower ? 'power' : isFinesse ? 'finesse' : isChip ? 'chip' : 'shoot';
-      } else if (k === 'f' && p.hasBall) {
-        // 5-Star Skill Move Burst!
-        p.anim = 'skill';
-        p.animTimer = 0.45;
-        p.pvx = Math.sin(p.rotY) * 12.5;
-        p.pvz = Math.cos(p.rotY) * 12.5;
-        footballAudio.playKick('pass');
-        onEvent({ lastCallout: '🌀 5성 엘라스티코 돌파!' });
+      } else if ((k === 'f' || (k === 'shift' && !p.charging)) && p.hasBall && p.skillTimer <= 0) {
+        // ALL 6 REAL 3D CHOREOGRAPHED SKILL MOVES right inside Training Arena!
+        const ix = (keysRef.current.has('ArrowRight') ? 1 : 0) - (keysRef.current.has('ArrowLeft') ? 1 : 0);
+        const iz = (keysRef.current.has('ArrowDown') ? 1 : 0) - (keysRef.current.has('ArrowUp') ? 1 : 0);
+        const len = Math.hypot(ix, iz);
+        const fx = Math.sin(p.rotY);
+        const fz = Math.cos(p.rotY);
+        const dx = len > 0.1 ? ix / len : fx;
+        const dz = len > 0.1 ? iz / len : fz;
+        const dotF = dx * fx + dz * fz;
+
+        let moveId: SkillMoveId = 'ball-roll';
+        let label = '🎯 볼 롤!';
+        let dur = 0.46;
+        if (k === 'shift') {
+          moveId = 'heel-flick';
+          label = '⚡ 힐 투 힐 플릭!';
+          dur = 0.48;
+        } else if (keysRef.current.has('q')) {
+          moveId = 'rainbow';
+          label = '🌈 레인보우 플릭 (머리 넘기기)!';
+          dur = 0.74;
+        } else if (keysRef.current.has('z')) {
+          moveId = 'elastico';
+          label = '⚡ 5성 엘라스티코 돌파!';
+          dur = 0.48;
+        } else if (keysRef.current.has('c') || (len > 0.1 && dotF < -0.35)) {
+          moveId = 'roulette';
+          label = '🌪️ 마르세유 턴 (360°)!';
+          dur = 0.64;
+        } else if (len > 0.1 && Math.abs(dotF) < 0.48) {
+          moveId = 'stepover';
+          label = '🌀 스텝오버 컷인!';
+          dur = 0.58;
+        }
+        p.activeSkill = moveId;
+        p.skillDur = dur;
+        p.skillTimer = dur;
+        p.skillDirX = fx;
+        p.skillDirZ = fz;
+        p.skillMask = 0;
+        p.anim = (`skill-${moveId}`) as AnimationState;
+        p.animTimer = dur + 0.04;
+        onEvent({ lastCallout: label });
       } else if (k === 'a') {
         // Practice Pro 3D Slide Tackle!
         p.anim = 'slide';
@@ -257,18 +392,24 @@ const ArenaWorld: React.FC<ArenaWorldProps> = ({
             : 31;
         const speed = baseSpd * (0.72 + ch * 0.42) * timedBoost;
 
+        // In-swinging Finesse Shot: start slightly outside far post & bend cleanly INWARD into the corner!
+        const finesseSide = Math.abs(p.pz) > 1.2 ? Math.sign(p.pz) : targetGoalZ >= 0 ? -1 : 1;
+        const aimCompZ = p.chargeKind === 'finesse' ? targetGoalZ - finesseSide * 0.95 : targetGoalZ;
+        const fdx = HALF_LENGTH - p.px;
+        const fdz = aimCompZ - p.pz;
+        const fLen = Math.hypot(fdx, fdz) || 1;
         p.hasBall = false;
         p.shotActive = true;
-        p.bvx = (dx / len) * speed;
-        p.bvz = (dz / len) * speed;
+        p.bvx = (fdx / fLen) * speed;
+        p.bvz = (fdz / fLen) * speed;
         p.bvy =
           p.chargeKind === 'chip'
             ? 9.2
             : p.chargeKind === 'power'
             ? 3.8 + ch * 2.8
             : 4.4 + ch * 3.2;
-        p.spinY = p.chargeKind === 'finesse' ? (targetGoalZ >= 0 ? -4.2 : 4.2) : 0;
-        p.rotY = Math.atan2(dx, dz);
+        p.spinY = p.chargeKind === 'finesse' ? finesseSide * 2.6 : 0;
+        p.rotY = Math.atan2(fdx, fdz);
         p.anim = 'kick';
         p.animTimer = 0.42;
 
@@ -331,6 +472,58 @@ const ArenaWorld: React.FC<ArenaWorldProps> = ({
       p.pvx *= 1 - dt * 2.5;
       p.pvz *= 1 - dt * 2.5;
       p.anim = 'slide';
+    } else if (p.anim === 'diving-header' && p.animTimer > 0) {
+      p.px = THREE.MathUtils.clamp(p.px + p.pvx * dt, 0, HALF_LENGTH - 2.2);
+      p.pz = THREE.MathUtils.clamp(p.pz + p.pvz * dt, -HALF_WIDTH + 3, HALF_WIDTH - 3);
+      p.pvx *= Math.max(0, 1 - dt * 2.8);
+      p.pvz *= Math.max(0, 1 - dt * 2.8);
+    } else if (p.skillTimer > 0 && p.activeSkill) {
+      p.skillTimer -= dt;
+      const sk = p.activeSkill;
+      const u = THREE.MathUtils.clamp(1 - p.skillTimer / p.skillDur, 0, 1);
+      const fx = p.skillDirX;
+      const fz = p.skillDirZ;
+      const leftX = fz;
+      const leftZ = -fx;
+      if (sk === 'ball-roll') {
+        p.pvx = fx * 4.5 + leftX * (u >= 0.16 && u <= 0.88 ? 6.0 : 2.0);
+        p.pvz = fz * 4.5 + leftZ * (u >= 0.16 && u <= 0.88 ? 6.0 : 2.0);
+        if (u >= 0.18 && (p.skillMask & 1) === 0) { p.skillMask |= 1; footballAudio.playKick('pass'); }
+      } else if (sk === 'stepover') {
+        if (u < 0.64) { p.pvx = fx * 3.2; p.pvz = fz * 3.2; }
+        else {
+          const ex = fx * 0.82 - leftX * 0.57; const ez = fz * 0.82 - leftZ * 0.57;
+          p.pvx = ex * 13.0; p.pvz = ez * 13.0; p.rotY = Math.atan2(ex, ez);
+          if ((p.skillMask & 1) === 0) { p.skillMask |= 1; footballAudio.playKick('pass'); }
+        }
+      } else if (sk === 'elastico') {
+        if (u < 0.46) {
+          p.pvx = fx * 4.4 - leftX * 4.0; p.pvz = fz * 4.4 - leftZ * 4.0;
+          if (u >= 0.08 && (p.skillMask & 1) === 0) { p.skillMask |= 1; footballAudio.playKick('pass'); }
+        } else {
+          const cx = fx * 0.86 + leftX * 0.51; const cz = fz * 0.86 + leftZ * 0.51;
+          p.pvx = cx * 13.6; p.pvz = cz * 13.6; p.rotY = Math.atan2(cx, cz);
+          if ((p.skillMask & 2) === 0) { p.skillMask |= 2; footballAudio.playKick('pass'); }
+        }
+      } else if (sk === 'roulette') {
+        const latC = Math.sin(u * Math.PI * 2) * 2.5;
+        p.pvx = fx * 8.4 + leftX * latC; p.pvz = fz * 8.4 + leftZ * latC;
+        if (u >= 0.1 && (p.skillMask & 1) === 0) { p.skillMask |= 1; footballAudio.playKick('pass'); }
+        if (u >= 0.48 && (p.skillMask & 2) === 0) { p.skillMask |= 2; footballAudio.playKick('pass'); }
+      } else if (sk === 'heel-flick') {
+        const sp = u < 0.34 ? 4.8 : 13.8;
+        p.pvx = fx * sp; p.pvz = fz * sp;
+        if (u >= 0.08 && (p.skillMask & 1) === 0) { p.skillMask |= 1; footballAudio.playKick('pass'); }
+        if (u >= 0.34 && (p.skillMask & 2) === 0) { p.skillMask |= 2; footballAudio.playKick('pass'); }
+      } else if (sk === 'rainbow') {
+        const sp = u < 0.3 ? 3.4 : 10.8;
+        p.pvx = fx * sp; p.pvz = fz * sp;
+        if (u >= 0.3 && (p.skillMask & 1) === 0) { p.skillMask |= 1; footballAudio.playKick('chip'); }
+      }
+      p.px = THREE.MathUtils.clamp(p.px + p.pvx * dt, 0, HALF_LENGTH - 3.2);
+      p.pz = THREE.MathUtils.clamp(p.pz + p.pvz * dt, -HALF_WIDTH + 3, HALF_WIDTH - 3);
+      p.anim = (`skill-${sk}`) as AnimationState;
+      if (p.skillTimer <= 0) p.activeSkill = null;
     } else {
       const len = Math.hypot(ix, iz);
       const maxSpd = sprinting ? 9.8 : 6.4;
@@ -353,13 +546,45 @@ const ArenaWorld: React.FC<ArenaWorldProps> = ({
       p.anim = pSpd > 7.6 ? 'sprint' : pSpd > 0.7 ? 'jog' : 'idle';
     }
 
-    // Ball physics
+    // Ball physics (with real 3D Skill Move Ball Choreography & Zero Bounce-Out Net Capture!)
     if (p.hasBall) {
-      p.bx = p.px + Math.sin(p.rotY) * 0.85;
-      p.by = BALL_RADIUS;
-      p.bz = p.pz + Math.cos(p.rotY) * 0.85;
+      if (p.skillTimer > 0 && p.activeSkill) {
+        const sk = p.activeSkill;
+        const u = THREE.MathUtils.clamp(1 - p.skillTimer / p.skillDur, 0, 1);
+        const fx = p.skillDirX;
+        const fz = p.skillDirZ;
+        const leftX = fz;
+        const leftZ = -fx;
+        let fwd = 0.65;
+        let lat = 0;
+        let by = BALL_RADIUS;
+        if (sk === 'ball-roll') {
+          lat = u < 0.16 ? -0.22 : u < 0.84 ? THREE.MathUtils.lerp(-0.22, 0.85, (u - 0.16) / 0.68) : THREE.MathUtils.lerp(0.85, 0.22, (u - 0.84) / 0.16);
+        } else if (sk === 'stepover') {
+          if (u >= 0.62) { const k = (u - 0.62) / 0.38; fwd = THREE.MathUtils.lerp(0.62, 1.18, k); lat = -0.52 * k; }
+        } else if (sk === 'elastico') {
+          if (u < 0.46) { const k = u / 0.46; fwd = THREE.MathUtils.lerp(0.55, 0.84, k); lat = THREE.MathUtils.lerp(-0.08, -0.78, k); }
+          else { const k = (u - 0.46) / 0.54; fwd = THREE.MathUtils.lerp(0.84, 1.16, k); lat = THREE.MathUtils.lerp(-0.78, 0.72, k); }
+        } else if (sk === 'roulette') {
+          if (u < 0.46) { const k = u / 0.46; fwd = THREE.MathUtils.lerp(0.6, 0.12, k); lat = THREE.MathUtils.lerp(-0.1, -0.36, k); }
+          else { const k = (u - 0.46) / 0.54; fwd = THREE.MathUtils.lerp(0.12, 0.88, k); lat = THREE.MathUtils.lerp(-0.36, 0.24, k); }
+        } else if (sk === 'heel-flick') {
+          if (u < 0.34) { fwd = THREE.MathUtils.lerp(0.6, 0.06, u / 0.34); }
+          else { const k = (u - 0.34) / 0.66; fwd = 0.06 + Math.sin(k * Math.PI * 0.72) * 1.65 + k * 0.5; by = BALL_RADIUS + Math.sin(k * Math.PI) * 0.24; }
+        } else if (sk === 'rainbow') {
+          if (u < 0.3) { const k = u / 0.3; fwd = THREE.MathUtils.lerp(0.45, -0.22, k); by = THREE.MathUtils.lerp(BALL_RADIUS, 0.42, k); }
+          else { const k = (u - 0.3) / 0.7; fwd = THREE.MathUtils.lerp(-0.22, 1.38, k); by = BALL_RADIUS + Math.sin(k * Math.PI) * 2.28 + (1 - k) * 0.28; }
+        }
+        p.bx = p.px + fx * fwd + leftX * lat;
+        p.by = by;
+        p.bz = p.pz + fz * fwd + leftZ * lat;
+      } else {
+        p.bx = p.px + Math.sin(p.rotY) * 0.85;
+        p.by = BALL_RADIUS;
+        p.bz = p.pz + Math.cos(p.rotY) * 0.85;
+      }
     } else {
-      // Apply Magnus spin + gravity
+      // Apply Magnus spin + gravity + Zero-Bounce Goal Net Trapping!
       const ax = -p.bvz * p.spinY * 0.15;
       const az = p.bvx * p.spinY * 0.15;
       p.bvx = (p.bvx + ax * dt) * (1 - 0.14 * dt);
@@ -368,11 +593,23 @@ const ArenaWorld: React.FC<ArenaWorldProps> = ({
       p.bx += p.bvx * dt;
       p.by += p.bvy * dt;
       p.bz += p.bvz * dt;
+      if (p.netTrapped) {
+        const maxNetX = HALF_LENGTH + GOAL_DEPTH - 0.22;
+        if (p.bx > maxNetX) { p.bx = maxNetX; p.bvx = 0; p.bvz *= 0.35; p.bvy *= 0.4; }
+        if (p.bx < HALF_LENGTH + 0.3) { p.bx = HALF_LENGTH + 0.3; if (p.bvx < 0) p.bvx = 0; }
+        p.bz = THREE.MathUtils.clamp(p.bz, -GOAL_HALF_WIDTH + 0.22, GOAL_HALF_WIDTH - 0.22);
+        p.bvx *= Math.max(0, 1 - dt * 5.0);
+        p.bvz *= Math.max(0, 1 - dt * 4.5);
+      }
       if (p.by < BALL_RADIUS) {
         p.by = BALL_RADIUS;
-        p.bvy = Math.abs(p.bvy) > 1.2 ? -p.bvy * 0.52 : 0;
-        p.bvx *= 0.94;
-        p.bvz *= 0.94;
+        p.bvy = Math.abs(p.bvy) > 1.2 && !p.netTrapped ? -p.bvy * 0.52 : 0;
+        p.bvx *= p.netTrapped ? 0.78 : 0.94;
+        p.bvz *= p.netTrapped ? 0.78 : 0.94;
+      }
+      if (p.crossActive && p.by <= BALL_RADIUS + 0.02 && Math.abs(p.bz) > 15) {
+        p.crossActive = false;
+        p.resetDelay = 0.65;
       }
 
       // GK AI tracking & diving save check
@@ -405,6 +642,10 @@ const ArenaWorld: React.FC<ArenaWorldProps> = ({
           p.shotActive = false;
           p.resetDelay = 1.65;
           if (Math.abs(p.bz) < GOAL_HALF_WIDTH && p.by < GOAL_HEIGHT) {
+            p.netTrapped = true;
+            p.bvx = Math.min(6.5, Math.max(2.2, p.bvx * 0.3));
+            p.bvy *= 0.45;
+            p.bvz *= 0.45;
             const hitRing =
               Math.hypot(p.by - p.targetRing.y, p.bz - p.targetRing.z) < 1.15;
             p.combo += 1;
@@ -560,13 +801,14 @@ export const TrainingArenaMode: React.FC = () => {
     }
   });
   const [resetSignal, setResetSignal] = useState(0);
+  const [crossSignal, setCrossSignal] = useState(0);
   const [hud, setHud] = useState<ArenaHudState>({
     score: 0,
     combo: 0,
     goals: 0,
     ringHits: 0,
     lastSpeedKmh: 0,
-    lastCallout: '방향키로 드리블 → D(슈팅) · Z+D(감아차기) · C+D(파워슛) · A(슬라이딩) · F(개인기)!',
+    lastCallout: '방향키 드리블 → D 슛 · Z+D 감아차기 · C+D 파워슛 · F/Z+F/Q+F/Shift 3D 개인기 · X 크로스 머신!',
     charge: 0,
     chargeKind: 'shoot',
     timedGrade: '',
@@ -596,7 +838,16 @@ export const TrainingArenaMode: React.FC = () => {
     if (callout.includes('파워슛')) nextDrills.power = true;
     if (callout.includes('감아차기')) nextDrills.finesse = true;
     if (callout.includes('슬라이딩')) nextDrills.slide = true;
-    if (callout.includes('엘라스티코')) nextDrills.skill = true;
+    if (
+      callout.includes('엘라스티코') ||
+      callout.includes('볼 롤') ||
+      callout.includes('스텝오버') ||
+      callout.includes('마르세유') ||
+      callout.includes('힐 투 힐') ||
+      callout.includes('레인보우')
+    ) {
+      nextDrills.skill = true;
+    }
 
     if (Object.keys(nextDrills).length > 0) {
       setDrillsDone((prev) => {
@@ -663,6 +914,7 @@ export const TrainingArenaMode: React.FC = () => {
               timeOfDay={timeOfDay}
               gkEnabled={gkEnabled}
               resetSignal={resetSignal}
+              crossSignal={crossSignal}
               onEvent={handleEvent}
             />
           </Physics>
@@ -709,6 +961,12 @@ export const TrainingArenaMode: React.FC = () => {
             {timeAttackSec !== null && timeAttackSec > 0
               ? `⏱️ ${timeAttackSec}s · ${timeAttackScore.toLocaleString()}점`
               : `⏱️ 60초 타임어택 (최고 ${timeAttackBest.toLocaleString()})`}
+          </button>
+          <button
+            onClick={() => setCrossSignal((n) => n + 1)}
+            className="rounded-xl border border-amber-400/50 bg-amber-500/20 px-3 py-2 text-xs font-black text-amber-200 backdrop-blur hover:bg-amber-500/35"
+          >
+            🍌 크로스 머신 (X)
           </button>
           <button
             onClick={() => setResetSignal((n) => n + 1)}
@@ -821,7 +1079,7 @@ export const TrainingArenaMode: React.FC = () => {
             <Trophy className="h-3.5 w-3.5 text-amber-400" /> 골 +1,000 BP · 황금 과녁 +2,500 BP
           </span>
           <span>|</span>
-          <span>D 슛 · Z+D 감아차기 · C+D 파워슛 · Q+D 칩슛 · F 개인기 · A 슬라이딩 · R 리셋</span>
+          <span>D 슛 · Z+D 감아차기 · C+D 파워슛 · F/Z+F/Q+F/Shift 3D 개인기 · X 크로스(다이빙 헤더!) · R 리셋</span>
         </div>
       </div>
     </div>

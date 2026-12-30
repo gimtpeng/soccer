@@ -5,10 +5,41 @@ import { LEAGUES, LEAGUE_MAP, getClubById, getClubName, getLeagueName, getPlayer
 import { NATIONAL_CLUBS, NATIONAL_FLAG_MAP } from '../../data/nationalTeams';
 import { ICON_CLUBS } from '../../data/icons';
 import { getDerbyMatch } from '../../data/rivalries';
-import { DifficultyId, FormationId, LeagueId, TieBreakerMode, TimeOfDay, WeatherCondition } from '../../types/game';
+import { ClubData, DifficultyId, FormationId, KitColors, KitVariant, LeagueId, TieBreakerMode, TimeOfDay, WeatherCondition } from '../../types/game';
 
 type KickOffLeagueTab = LeagueId | 'national' | 'icons';
-import { DIFFICULTY_PROFILES } from '../../systems/ai/formations';
+
+const resolveClubKit = (club: ClubData, variant: KitVariant): KitColors => {
+  if (variant === 'third' && club.thirdKit) return club.thirdKit;
+  if (variant === 'away') return club.awayKit;
+  return club.homeKit;
+};
+
+const JerseySwatch: React.FC<{ kit: KitColors; size?: number }> = ({ kit, size = 30 }) => (
+  <svg width={size} height={size} viewBox="0 0 36 36" className="shrink-0 drop-shadow">
+    <path
+      d="M11 5 L4 11 L8 16 L11 13 L11 31 L25 31 L25 13 L28 16 L32 11 L25 5 L21 7 C19.5 8.5 16.5 8.5 15 7 Z"
+      fill={kit.primary}
+      stroke="rgba(255,255,255,0.5)"
+      strokeWidth="1.2"
+    />
+    {kit.pattern === 'stripes' && (
+      <>
+        <rect x="14" y="8" width="2.8" height="22" fill={kit.secondary} opacity="0.88" />
+        <rect x="19.2" y="8" width="2.8" height="22" fill={kit.secondary} opacity="0.88" />
+      </>
+    )}
+    {kit.pattern === 'hoops' && (
+      <>
+        <rect x="11.5" y="13" width="13" height="3" fill={kit.secondary} opacity="0.88" />
+        <rect x="11.5" y="20" width="13" height="3" fill={kit.secondary} opacity="0.88" />
+      </>
+    )}
+    <path d="M15 7 C16.5 9 19.5 9 21 7" fill="none" stroke={kit.secondary} strokeWidth="2.2" />
+    <rect x="12" y="29" width="12" height="4" rx="1" fill={kit.shorts} stroke="rgba(255,255,255,0.35)" strokeWidth="0.8" />
+  </svg>
+);
+import { ALL_FORMATIONS, DIFFICULTY_PROFILES, FORMATION_DESCRIPTIONS } from '../../systems/ai/formations';
 import { PlayerPortrait } from './PlayerPortrait';
 import { FCPlayerCard } from './FCPlayerCard';
 import { FormationPitchBoard } from './FormationPitchBoard';
@@ -22,6 +53,12 @@ export const KickOffSetup: React.FC = () => {
   const [awayClubId, setAwayClubId] = useState<string>('tottenham');
   const [homeFormation, setHomeFormation] = useState<FormationId>('4-2-3-1');
   const [awayFormation, setAwayFormation] = useState<FormationId>('4-3-3');
+  const [homeKitVariant, setHomeKitVariant] = useState<KitVariant>('home');
+  const [awayKitVariant, setAwayKitVariant] = useState<KitVariant>('home');
+  const [customHomeIds, setCustomHomeIds] = useState<string[] | null>(null);
+  const [customAwayIds, setCustomAwayIds] = useState<string[] | null>(null);
+  const [showLineupEditor, setShowLineupEditor] = useState(false);
+  const [swapPickId, setSwapPickId] = useState<string | null>(null);
   const [difficulty, setDifficulty] = useState<DifficultyId>('amateur');
   const [halfDurationSec, setHalfDurationSec] = useState<number>(180);
   const [tieBreaker, setTieBreaker] = useState<TieBreakerMode>('none');
@@ -31,6 +68,49 @@ export const KickOffSetup: React.FC = () => {
 
   const homeClub = getClubById(homeClubId);
   const awayClub = getClubById(awayClubId);
+  const activeHomeKit = resolveClubKit(homeClub, homeKitVariant);
+  const activeAwayKit = resolveClubKit(awayClub, awayKitVariant);
+
+  const resolveLineup = (club: ClubData, customIds: string[] | null) => {
+    if (customIds && customIds.length === 11) {
+      const m = new Map(club.roster.map((p) => [p.id, p]));
+      const arr = customIds.map((id) => m.get(id)).filter((p): p is ClubData['roster'][number] => Boolean(p));
+      if (arr.length === 11) return arr;
+    }
+    const gk = club.roster.find((p) => p.position === 'GK') ?? club.roster[0];
+    const outfield = club.roster.filter((p) => p.id !== gk.id).slice(0, 10);
+    return [gk, ...outfield];
+  };
+  const activeHomeLineup = resolveLineup(homeClub, customHomeIds);
+  const activeAwayLineup = resolveLineup(awayClub, customAwayIds);
+
+  const handleSwapLineupPlayer = (side: 'home' | 'away', clickedId: string) => {
+    const club = side === 'home' ? homeClub : awayClub;
+    const curLineup = side === 'home' ? activeHomeLineup : activeAwayLineup;
+    const setIds = side === 'home' ? setCustomHomeIds : setCustomAwayIds;
+    if (!swapPickId) {
+      setSwapPickId(clickedId);
+      return;
+    }
+    if (swapPickId === clickedId) {
+      setSwapPickId(null);
+      return;
+    }
+    const ids = curLineup.map((p) => p.id);
+    const idxA = ids.indexOf(swapPickId);
+    const idxB = ids.indexOf(clickedId);
+    if (idxA >= 0 && idxB >= 0) {
+      [ids[idxA], ids[idxB]] = [ids[idxB], ids[idxA]];
+      setIds(ids);
+    } else if (idxA >= 0 && idxB < 0 && club.roster.some((p) => p.id === clickedId)) {
+      ids[idxA] = clickedId;
+      setIds(ids);
+    } else if (idxB >= 0 && idxA < 0 && club.roster.some((p) => p.id === swapPickId)) {
+      ids[idxB] = swapPickId;
+      setIds(ids);
+    }
+    setSwapPickId(null);
+  };
 
   const getClubsForTab = (lg: KickOffLeagueTab) =>
     lg === 'icons' ? ICON_CLUBS : lg === 'national' ? NATIONAL_CLUBS : LEAGUE_MAP[lg].clubs;
@@ -40,6 +120,8 @@ export const KickOffSetup: React.FC = () => {
     const first = getClubsForTab(lg)[0];
     setHomeClubId(first.id);
     setHomeFormation(first.defaultFormation);
+    setCustomHomeIds(null);
+    setSwapPickId(null);
   };
 
   const handleAwayLeague = (lg: KickOffLeagueTab) => {
@@ -47,6 +129,8 @@ export const KickOffSetup: React.FC = () => {
     const first = getClubsForTab(lg)[0];
     setAwayClubId(first.id);
     setAwayFormation(first.defaultFormation);
+    setCustomAwayIds(null);
+    setSwapPickId(null);
   };
 
   const handleSwapTeams = () => {
@@ -56,6 +140,11 @@ export const KickOffSetup: React.FC = () => {
     setAwayClubId(homeClubId);
     setHomeFormation(awayFormation);
     setAwayFormation(homeFormation);
+    setHomeKitVariant(awayKitVariant);
+    setAwayKitVariant(homeKitVariant);
+    setCustomHomeIds(customAwayIds);
+    setCustomAwayIds(customHomeIds);
+    setSwapPickId(null);
   };
 
   const handleRandomBigMatch = () => {
@@ -80,6 +169,10 @@ export const KickOffSetup: React.FC = () => {
       mode: 'kickoff',
       homeClubId,
       awayClubId,
+      homeKitVariant,
+      awayKitVariant,
+      customHomeStartingIds: customHomeIds ?? undefined,
+      customAwayStartingIds: customAwayIds ?? undefined,
       userTeam,
       homeFormation,
       awayFormation,
@@ -98,10 +191,18 @@ export const KickOffSetup: React.FC = () => {
     clubId: string,
     setClub: (id: string) => void,
     formation: FormationId,
-    setFormation: (f: FormationId) => void
+    setFormation: (f: FormationId) => void,
+    kitVariant: KitVariant,
+    setKitVariant: (v: KitVariant) => void
   ) => {
     const club = getClubById(clubId);
     const clubs = getClubsForTab(leagueId);
+    const chosenKit = resolveClubKit(club, kitVariant);
+    const kitChoices: Array<{ id: KitVariant; label: string }> = [
+      { id: 'home', label: '홈' },
+      { id: 'away', label: '어웨이' },
+      ...(club.thirdKit ? [{ id: 'third' as KitVariant, label: '써드' }] : []),
+    ];
     return (
       <div className="flex flex-col rounded-2xl border border-white/10 bg-[#0d1526]/90 p-5">
         <div className="flex items-center justify-between">
@@ -155,10 +256,13 @@ export const KickOffSetup: React.FC = () => {
             return (
               <button
                 key={c.id}
-                onClick={() => {
-                  setClub(c.id);
-                  setFormation(c.defaultFormation);
-                }}
+                  onClick={() => {
+                    setClub(c.id);
+                    setFormation(c.defaultFormation);
+                    if (kitVariant === homeKitVariant && clubId === homeClubId) setCustomHomeIds(null);
+                    else setCustomAwayIds(null);
+                    setSwapPickId(null);
+                  }}
                 className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-left transition ${
                   active
                     ? 'border-emerald-400 bg-emerald-500/15 text-white'
@@ -205,24 +309,32 @@ export const KickOffSetup: React.FC = () => {
         </div>
 
         {/* Selected Kit & Formation */}
-        <div className="mt-4 flex items-center justify-between border-t border-white/10 pt-3">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-3">
           <div className="flex items-center gap-2 text-xs">
-            <span className="text-slate-400">유니폼:</span>
-            <span
-              className="h-5 w-5 rounded-full border border-white/30"
-              style={{ backgroundColor: club.homeKit.primary }}
-            />
-            <span
-              className="h-5 w-5 rounded-full border border-white/30"
-              style={{ backgroundColor: club.homeKit.secondary }}
-            />
+            <JerseySwatch kit={chosenKit} size={32} />
+            <div className="flex items-center gap-1">
+              {kitChoices.map((kc) => (
+                <button
+                  key={kc.id}
+                  onClick={() => setKitVariant(kc.id)}
+                  className={`rounded-md px-2 py-1 text-[10px] font-black transition ${
+                    kitVariant === kc.id
+                      ? 'bg-emerald-400 text-slate-950'
+                      : 'bg-white/5 text-slate-300 hover:bg-white/15'
+                  }`}
+                >
+                  {kc.label}
+                </button>
+              ))}
+            </div>
           </div>
-          <div className="flex items-center gap-1.5">
-            {(['4-3-3', '4-4-2', '4-2-3-1'] as FormationId[]).map((f) => (
+          <div className="flex flex-wrap items-center justify-end gap-1">
+            {ALL_FORMATIONS.map((f) => (
               <button
                 key={f}
+                title={FORMATION_DESCRIPTIONS[f]}
                 onClick={() => setFormation(f)}
-                className={`rounded-md px-2 py-1 text-xs font-bold ${
+                className={`rounded-md px-2 py-1 text-[11px] font-bold transition ${
                   formation === f
                     ? 'bg-sky-500 text-slate-950'
                     : 'bg-white/5 text-slate-300 hover:bg-white/10'
@@ -351,8 +463,8 @@ export const KickOffSetup: React.FC = () => {
               parseInt(h.slice(4, 6), 16) || 0,
             ];
           };
-          const [r1, g1, b1] = hexToRgb(homeClub.homeKit.primary);
-          const [r2, g2, b2] = hexToRgb(awayClub.awayKit.primary);
+          const [r1, g1, b1] = hexToRgb(activeHomeKit.primary);
+          const [r2, g2, b2] = hexToRgb(activeAwayKit.primary);
           const dist = Math.hypot(r1 - r2, g1 - g2, b1 - b2);
           if (dist >= 115) return null;
           return (
@@ -361,9 +473,12 @@ export const KickOffSetup: React.FC = () => {
                 ⚠️ <strong>유니폼 색상 유사 감지!</strong> 원정팀({getClubName(awayClub, useRealNames)})이
                 자동으로 고대비 유니폼으로 착용되어 시인성이 보호됩니다.
               </span>
-              <span className="rounded bg-amber-400/25 px-2 py-0.5 font-mono text-[10px] font-black">
-                AUTO KIT CONTRAST
-              </span>
+              <button
+                onClick={() => setAwayKitVariant(awayKitVariant === 'home' ? 'away' : 'home')}
+                className="rounded-lg bg-amber-400 px-2.5 py-1 text-[11px] font-black text-slate-950 transition hover:bg-amber-300"
+              >
+                ✨ 원정팀 유니폼 전환
+              </button>
             </div>
           );
         })()}
@@ -380,6 +495,7 @@ export const KickOffSetup: React.FC = () => {
               ['데어 클라시커', 'bundesliga', 'bayern', 'bundesliga', 'dortmund'],
               ['현대가 더비', 'kleague1', 'ulsan-hd', 'kleague1', 'jeonbuk'],
               ['르 클라시크', 'ligue1', 'psg', 'ligue1', 'marseille'],
+              ['👑 아이콘 올스타전', 'icons', 'fc-icons-xi', 'icons', 'korea-alltime-icons'],
               ['🇰🇷 한일전 A매치', 'national', 'nat-kor', 'national', 'nat-jpn'],
               ['🏆 월드컵 결승 리매치', 'national', 'nat-arg', 'national', 'nat-fra'],
             ] as Array<[string, KickOffLeagueTab, string, KickOffLeagueTab, string]>
@@ -408,7 +524,9 @@ export const KickOffSetup: React.FC = () => {
             homeClubId,
             setHomeClubId,
             homeFormation,
-            setHomeFormation
+            setHomeFormation,
+            homeKitVariant,
+            setHomeKitVariant
           )}
           {renderTeamPicker(
             'AWAY TEAM (AI 상대)',
@@ -417,7 +535,9 @@ export const KickOffSetup: React.FC = () => {
             awayClubId,
             setAwayClubId,
             awayFormation,
-            setAwayFormation
+            setAwayFormation,
+            awayKitVariant,
+            setAwayKitVariant
           )}
         </div>
 
@@ -437,14 +557,31 @@ export const KickOffSetup: React.FC = () => {
                 badgeLabel="HOME ACE"
               />
               <div className="flex flex-1 flex-col items-center px-2">
-                <FormationPitchBoard
-                  homeClub={homeClub}
-                  awayClub={awayClub}
-                  homeFormation={homeFormation}
-                  awayFormation={awayFormation}
-                  useRealNames={useRealNames}
-                />
-              </div>
+                  <FormationPitchBoard
+                    homeClub={homeClub}
+                    awayClub={awayClub}
+                    homeFormation={homeFormation}
+                    awayFormation={awayFormation}
+                    useRealNames={useRealNames}
+                    homeKit={activeHomeKit}
+                    awayKit={activeAwayKit}
+                    homeLineup={activeHomeLineup}
+                    awayLineup={activeAwayLineup}
+                  />
+                  <button
+                    onClick={() => {
+                      setShowLineupEditor((v) => !v);
+                      setSwapPickId(null);
+                    }}
+                    className={`mt-2.5 rounded-xl border px-3.5 py-1.5 text-[11px] font-black transition ${
+                      showLineupEditor
+                        ? 'border-emerald-400 bg-emerald-400 text-slate-950'
+                        : 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
+                    }`}
+                  >
+                    {showLineupEditor ? '▲ 선발 라인업 편집 닫기' : '👥 선발 XI / 벤치 교체 편집'}
+                  </button>
+                </div>
               <FCPlayerCard
                 player={awayAce}
                 club={awayClub}
@@ -453,6 +590,111 @@ export const KickOffSetup: React.FC = () => {
                 size="md"
                 badgeLabel="AWAY ACE"
               />
+            </div>
+          );
+        })()}
+
+        {/* Interactive Pre-Match Starting XI & Bench Swap Lineup Editor */}
+        {showLineupEditor && (() => {
+          const editSide = userTeam;
+          const editClub = editSide === 'home' ? homeClub : awayClub;
+          const editLineup = editSide === 'home' ? activeHomeLineup : activeAwayLineup;
+          const starterIdSet = new Set(editLineup.map((p) => p.id));
+          const benchPlayers = editClub.roster.filter((p) => !starterIdSet.has(p.id));
+          return (
+            <div className="mt-4 rounded-2xl border border-emerald-400/35 bg-[#0a1324]/95 p-4 shadow-xl">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs font-black text-emerald-300">
+                  👥 {getClubName(editClub, useRealNames)} 선발 11명 & 벤치 스왑
+                  <span className="ml-2 text-[11px] font-semibold text-slate-400">
+                    (선수 2명을 차례로 클릭하면 포지션 또는 벤치와 즉시 교체됩니다)
+                  </span>
+                </div>
+                <button
+                  onClick={() => {
+                    if (editSide === 'home') setCustomHomeIds(null);
+                    else setCustomAwayIds(null);
+                    setSwapPickId(null);
+                  }}
+                  className="rounded-lg bg-white/10 px-2.5 py-1 text-[10px] font-bold text-slate-200 hover:bg-white/20"
+                >
+                  기본 선발 복원
+                </button>
+              </div>
+              <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-2">
+                <div>
+                  <div className="mb-1.5 text-[10px] font-black uppercase tracking-wider text-emerald-400">
+                    STARTING XI (선발 11명)
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                    {editLineup.map((pl, idx) => {
+                      const picked = swapPickId === pl.id;
+                      return (
+                        <button
+                          key={pl.id}
+                          onClick={() => handleSwapLineupPlayer(editSide, pl.id)}
+                          className={`flex items-center justify-between rounded-lg border px-2 py-1.5 text-left text-[11px] transition ${
+                            picked
+                              ? 'border-amber-400 bg-amber-400/25 text-white ring-1 ring-amber-400'
+                              : 'border-white/10 bg-white/5 text-slate-200 hover:border-emerald-400/50 hover:bg-emerald-500/10'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="truncate font-bold">
+                              <span className="mr-1 font-mono text-[10px] text-emerald-300">
+                                {idx === 0 ? 'GK' : `#${pl.number}`}
+                              </span>
+                              {getPlayerName(pl, useRealNames)}
+                            </div>
+                            <div className="text-[9px] text-slate-400">{pl.position}</div>
+                          </div>
+                          <span className="ml-1 shrink-0 font-mono text-[10px] font-black text-amber-300">
+                            {pl.overall}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                <div>
+                  <div className="mb-1.5 text-[10px] font-black uppercase tracking-wider text-sky-400">
+                    BENCH / SUBSTITUTES ({benchPlayers.length}명)
+                  </div>
+                  {benchPlayers.length === 0 ? (
+                    <div className="rounded-lg border border-white/10 bg-black/30 p-3 text-center text-[11px] text-slate-400">
+                      교체 후보 선수가 없습니다. 선발 선수끼리 클릭하여 위치를 바꿀 수 있습니다.
+                    </div>
+                  ) : (
+                    <div className="grid max-h-40 grid-cols-2 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-3">
+                      {benchPlayers.map((pl) => {
+                        const picked = swapPickId === pl.id;
+                        return (
+                          <button
+                            key={pl.id}
+                            onClick={() => handleSwapLineupPlayer(editSide, pl.id)}
+                            className={`flex items-center justify-between rounded-lg border px-2 py-1.5 text-left text-[11px] transition ${
+                              picked
+                                ? 'border-amber-400 bg-amber-400/25 text-white ring-1 ring-amber-400'
+                                : 'border-white/10 bg-black/30 text-slate-300 hover:border-sky-400/50 hover:bg-sky-500/10'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <div className="truncate font-bold">
+                                <span className="mr-1 font-mono text-[10px] text-sky-300">#{pl.number}</span>
+                                {getPlayerName(pl, useRealNames)}
+                              </div>
+                              <div className="text-[9px] text-slate-400">{pl.position}</div>
+                            </div>
+                            <span className="ml-1 shrink-0 font-mono text-[10px] font-black text-amber-300">
+                              {pl.overall}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
             </div>
           );
         })()}

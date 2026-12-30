@@ -21,6 +21,7 @@ import { ALL_CLUBS, getClubById, getClubName } from '../../data/leagues';
 import { NATIONAL_CLUBS, NATIONAL_FLAG_MAP } from '../../data/nationalTeams';
 import { ICON_CLUBS } from '../../data/icons';
 import { getDerbyMatch } from '../../data/rivalries';
+import { ALL_FORMATIONS } from '../../systems/ai/formations';
 import { FormationId, TieBreakerMode, TimeOfDay, WeatherCondition } from '../../types/game';
 import {
   multiplayerClient,
@@ -321,13 +322,13 @@ export const OnlineMultiplayerMode: React.FC = () => {
                         </option>
                       ))}
                     </select>
-                    <div className="flex gap-1.5">
-                      {(['4-3-3', '4-4-2', '4-2-3-1'] as FormationId[]).map((f) => (
+                    <div className="flex flex-wrap gap-1">
+                      {ALL_FORMATIONS.map((f) => (
                         <button
                           key={f}
                           disabled={!isHost}
                           onClick={() => multiplayerClient.updateRoomSettings({ formation: f })}
-                          className={`flex-1 rounded-lg py-1.5 text-xs font-black ${
+                          className={`rounded-lg px-2 py-1 text-[11px] font-black ${
                             room.host?.formation === f
                               ? 'bg-emerald-400 text-slate-950'
                               : 'bg-white/5 text-slate-300'
@@ -382,13 +383,13 @@ export const OnlineMultiplayerMode: React.FC = () => {
                             </option>
                           ))}
                         </select>
-                        <div className="flex gap-1.5">
-                          {(['4-3-3', '4-4-2', '4-2-3-1'] as FormationId[]).map((f) => (
+                        <div className="flex flex-wrap gap-1">
+                          {ALL_FORMATIONS.map((f) => (
                             <button
                               key={f}
                               disabled={isHost || Boolean(room.guest?.ready)}
                               onClick={() => multiplayerClient.updateRoomSettings({ formation: f })}
-                              className={`flex-1 rounded-lg py-1.5 text-xs font-black ${
+                              className={`rounded-lg px-2 py-1 text-[11px] font-black ${
                                 room.guest?.formation === f
                                   ? 'bg-sky-400 text-slate-950'
                                   : 'bg-white/5 text-slate-300'

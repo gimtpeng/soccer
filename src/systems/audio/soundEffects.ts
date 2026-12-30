@@ -592,6 +592,56 @@ class FootballAudioEngine {
     });
   }
 
+  /** Subtle Stadium Tension Heartbeat / Bass Drum Thump for 82'+ Close Thriller Finishes! */
+  public playHeartbeatPulse(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    [0, 0.22].forEach((offset, i) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(i === 0 ? 64 : 56, now + offset);
+      osc.frequency.exponentialRampToValueAtTime(34, now + offset + 0.14);
+      g.gain.setValueAtTime(i === 0 ? 0.14 : 0.09, now + offset);
+      g.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.15);
+      osc.connect(g);
+      g.connect(this.out(ctx));
+      osc.start(now + offset);
+      osc.stop(now + offset + 0.16);
+    });
+  }
+
+  /** Stadium Crowd "Olé!" Cheer Swell when a 5-Star Skill Move beats a defender! */
+  public playCrowdOle(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const dur = 0.55;
+    const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) {
+      const u = i / d.length;
+      const env = Math.sin(u * Math.PI) * (0.4 + 0.6 * u);
+      d[i] = (Math.random() * 2 - 1) * env;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(520, now);
+    bp.frequency.exponentialRampToValueAtTime(1180, now + dur * 0.72);
+    bp.Q.value = 1.6;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.18, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(this.out(ctx));
+    src.start(now);
+    src.stop(now + dur + 0.02);
+  }
+
   /** Iconic Crisp Nylon Goal-Net Swish ("촥!") when a shot slams into the back of the net! */
   public playNetSwish(): void {
     const ctx = this.ensureContext();

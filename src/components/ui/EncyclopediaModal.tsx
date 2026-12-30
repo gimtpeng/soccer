@@ -35,6 +35,7 @@ export const EncyclopediaModal: React.FC<EncyclopediaModalProps> = ({ useRealNam
   const [footFilter, setFootFilter] = useState<'ALL' | 'R' | 'L'>('ALL');
   const [sortBy, setSortBy] = useState<SortStatKey>('overall');
   const [traitFilter, setTraitFilter] = useState<'ALL' | TraitId>('ALL');
+  const [iconsOnly, setIconsOnly] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [compareId, setCompareId] = useState<string | null>(null);
 
@@ -48,6 +49,7 @@ export const EncyclopediaModal: React.FC<EncyclopediaModalProps> = ({ useRealNam
     const q = query.trim().toLowerCase();
     return allEntries
       .filter((e) => {
+        if (iconsOnly && e.club.id !== 'fc-icons-xi' && e.club.id !== 'korea-alltime-icons') return false;
         if (posFilter !== 'ALL' && e.player.position !== posFilter) return false;
         if (footFilter !== 'ALL' && e.player.foot !== footFilter) return false;
         if (traitFilter !== 'ALL' && !e.traits.includes(traitFilter)) return false;
@@ -63,7 +65,7 @@ export const EncyclopediaModal: React.FC<EncyclopediaModalProps> = ({ useRealNam
         return b.player.stats[sortBy] - a.player.stats[sortBy];
       })
       .slice(0, 60);
-  }, [allEntries, query, posFilter, footFilter, sortBy, traitFilter, useRealNames]);
+  }, [allEntries, query, iconsOnly, posFilter, footFilter, sortBy, traitFilter, useRealNames]);
 
   const active = filtered.find((f) => f.player.id === selectedId) ?? filtered[0] ?? null;
   const compareTarget = compareId
@@ -151,6 +153,16 @@ export const EncyclopediaModal: React.FC<EncyclopediaModalProps> = ({ useRealNam
               </option>
             ))}
           </select>
+          <button
+            onClick={() => setIconsOnly((v) => !v)}
+            className={`rounded-xl border px-3 py-2 text-xs font-black transition ${
+              iconsOnly
+                ? 'border-amber-300 bg-gradient-to-r from-amber-300 to-yellow-500 text-slate-950 shadow-md'
+                : 'border-amber-400/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
+            }`}
+          >
+            👑 아이콘 레전드만 보기
+          </button>
         </div>
 
         {/* Body: List + Live Holographic Card & Trait Guide */}
@@ -173,6 +185,11 @@ export const EncyclopediaModal: React.FC<EncyclopediaModalProps> = ({ useRealNam
                 >
                   <div>
                     <div className="font-bold">
+                      {(item.club.id === 'fc-icons-xi' || item.club.id === 'korea-alltime-icons') && (
+                        <span className="mr-1 rounded bg-amber-400/25 px-1 py-0.5 text-[9px] font-black text-amber-300">
+                          👑 ICON
+                        </span>
+                      )}
                       {getPlayerName(item.player, useRealNames)}{' '}
                       <span className="text-[10px] text-sky-300">{item.player.position}</span>
                     </div>

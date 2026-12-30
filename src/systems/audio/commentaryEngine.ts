@@ -19,7 +19,9 @@ export type CommentaryEventType =
   | 'yellow-card'
   | 'red-card'
   | 'var-check'
+  | 'var-offside'
   | 'var-cancel'
+  | 'diving-header'
   | 'corner'
   | 'penalty'
   | 'comeback'
@@ -198,6 +200,22 @@ class BroadcastCommentaryEngine {
       case 'var-check':
         tone = 'drama';
         text = `잠시만요! VAR실에서 교신이 들어왔습니다. 오프사이드 여부를 정밀 판독 중입니다!`;
+        break;
+      case 'var-offside':
+        tone = 'drama';
+        speaker = '해설위원';
+        text = pick([
+          `반자동 오프사이드 판독 라인이 그려집니다! ${p} 선수, 최종 수비수보다 미세하게 앞서 있었네요!`,
+          `VAR 정밀 라인 체크! ${p} 선수의 어깨가 수비 라인을 살짝 넘어갔습니다!`,
+        ]);
+        break;
+      case 'diving-header':
+        tone = 'hype';
+        speaker = '캐스터';
+        text = pick([
+          `몸을 날립니다!! ${p} 선수의 환상적인 다이빙 헤더!! 투혼이 느껴지는 슈팅입니다!!`,
+          `와~~ ${p}!! 공중으로 몸을 던지며 그대로 꽂아 넣는 다이빙 헤더!!`,
+        ]);
         break;
       case 'var-cancel':
         tone = 'drama';

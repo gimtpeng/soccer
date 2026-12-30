@@ -53,6 +53,7 @@ import {
   registerCustomClub,
 } from '../data/leagues';
 import { NATIONAL_CLUBS } from '../data/nationalTeams';
+import { FORMATIONS } from '../systems/ai/formations';
 import { footballAudio } from '../systems/audio/soundEffects';
 import {
   AccountSession,
@@ -896,7 +897,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       scorerName,
       scorerNumber,
       minute,
-      shotSpeedKmh: snapShotKmh,
+      shotSpeedKmh: context?.shotSpeedKmh ?? snapShotKmh,
+      distanceM: context?.goalDistanceM,
       assisterName: context?.assisterName ?? undefined,
     };
     set((s) => ({
@@ -1748,12 +1750,9 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       chosen.push(gk.id);
       used.add(gk.id);
     }
-    const desiredOrder: Position[] =
-      mc.formation === '4-4-2'
-        ? ['LB', 'CB', 'CB', 'RB', 'LW', 'CM', 'CM', 'RW', 'ST', 'ST']
-        : mc.formation === '4-3-3'
-        ? ['LB', 'CB', 'CB', 'RB', 'CDM', 'CM', 'CM', 'LW', 'RW', 'ST']
-        : ['LB', 'CB', 'CB', 'RB', 'CDM', 'CDM', 'LW', 'CAM', 'RW', 'ST'];
+    const desiredOrder: Position[] = (FORMATIONS[mc.formation] ?? FORMATIONS['4-2-3-1'])
+      .slice(1)
+      .map((s) => s.role);
     for (const pos of desiredOrder) {
       const exact = pool.find((p) => !used.has(p.id) && p.position === pos);
       const fallback = pool.find((p) => !used.has(p.id) && p.position !== 'GK');

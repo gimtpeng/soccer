@@ -8,6 +8,7 @@ import { ALL_CLUBS, getClubName } from '../../data/leagues';
 import { AnimationState, ClubData, FormationId, KitColors, KitPatternId, PlayerData, Position, TraitId } from '../../types/game';
 import { PlayerPortrait } from '../ui/PlayerPortrait';
 import { HumanoidPlayer, HumanoidRenderState } from '../entities/HumanoidPlayer';
+import { ALL_FORMATIONS } from '../../systems/ai/formations';
 import { TRAIT_LIST } from '../../systems/traits/playerTraits';
 
 type PreviewCameraFocus = 'full' | 'face' | 'pelvis' | 'boots';
@@ -358,9 +359,9 @@ export const CustomEditorMode: React.FC = () => {
                   onChange={(e) => setClub({ ...club, defaultFormation: e.target.value as FormationId })}
                   className="mt-1 w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-xs font-bold text-white"
                 >
-                  <option value="4-2-3-1">4-2-3-1</option>
-                  <option value="4-3-3">4-3-3</option>
-                  <option value="4-4-2">4-4-2</option>
+                  {ALL_FORMATIONS.map((f) => (
+                    <option key={f} value={f}>{f}</option>
+                  ))}
                 </select>
               </div>
             </div>

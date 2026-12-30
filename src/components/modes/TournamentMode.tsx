@@ -24,6 +24,7 @@ import { NATIONAL_CLUBS, NATIONAL_FLAG_MAP } from '../../data/nationalTeams';
 import { ClubData, DifficultyId, FormationId, LeagueId, TimeOfDay, TournamentMatch, WeatherCondition } from '../../types/game';
 import { PlayerPortrait } from '../ui/PlayerPortrait';
 import { FCPlayerCard } from '../ui/FCPlayerCard';
+import { ALL_FORMATIONS } from '../../systems/ai/formations';
 import { FormationPitchBoard } from '../ui/FormationPitchBoard';
 
 interface TournamentModeProps {
@@ -732,7 +733,7 @@ export const TournamentMode: React.FC<TournamentModeProps> = ({ kind }) => {
                   ))}
                   <span className="text-slate-600">|</span>
                   <span className="text-slate-400 font-bold">📐 포메이션:</span>
-                  {(['4-3-3', '4-4-2', '4-2-3-1'] as FormationId[]).map((fm) => (
+                  {ALL_FORMATIONS.map((fm) => (
                     <button
                       key={fm}
                       onClick={() => setUserFormation(fm)}

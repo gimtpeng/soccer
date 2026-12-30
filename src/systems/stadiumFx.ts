@@ -1,5 +1,13 @@
 export type ManagerReaction = 'idle' | 'direct' | 'celebrate' | 'head-clutch';
-export type TurfBurstKind = 'kick' | 'power' | 'slide' | 'rain-splash' | 'timed-green';
+export type TurfBurstKind =
+  | 'kick'
+  | 'power'
+  | 'slide'
+  | 'rain-splash'
+  | 'timed-green'
+  | 'goal-pyro'
+  | 'post-spark'
+  | 'net-dust';
 
 export interface TurfBurstEvent {
   x: number;
@@ -8,6 +16,7 @@ export interface TurfBurstEvent {
   dirX: number;
   dirZ: number;
   kind: TurfBurstKind;
+  color?: string;
 }
 
 /**
@@ -165,10 +174,11 @@ export function triggerTurfBurst(
   z: number,
   kind: TurfBurstKind,
   dirX = 0,
-  dirZ = 0
+  dirZ = 0,
+  color?: string
 ): void {
-  if (stadiumFx.turfBursts.length < 18) {
-    stadiumFx.turfBursts.push({ x, y, z, dirX, dirZ, kind });
+  if (stadiumFx.turfBursts.length < 28) {
+    stadiumFx.turfBursts.push({ x, y, z, dirX, dirZ, kind, color });
   }
 }
 
